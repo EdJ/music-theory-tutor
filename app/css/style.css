@@ -210,10 +210,13 @@ h2 { margin: 0 0 10px; font-size: 14px; }
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  min-height: 40px;
+  height: 46px;            /* fixed: holding or releasing notes must not shift the layout */
   padding-top: 6px;
+  overflow: hidden;
 }
-.live { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.live { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; overflow: hidden; }
+.live > * { flex: none; }
+.kb-footer .caption { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-name { font: 700 22px/1.1 var(--mono); color: var(--accent); text-shadow: 0 0 18px rgba(255, 138, 61, .25); }
 .live-idle { color: var(--faint); font: 12px var(--mono); }
 .chip {
