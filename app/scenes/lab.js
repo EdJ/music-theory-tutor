@@ -1,0 +1,220 @@
+/* Theory Lab scene SDK. Load with <script src="lab.js"></script> from a scene in /scenes.
+ *
+ * The stage frame fills the space under the keyboard: design scenes to fit 100vh (scale, don't scroll).
+ * Scenes run in a sandboxed iframe (scripts allowed, no same-origin access), so they talk to the
+ * app only through these calls:
+ *
+ *   Lab.play(["C4","E4","G4"], { arp: false })   play pitches (spelled, with octave; C4 = middle C). Sound is made
+ *                                                inside the scene, so the click that triggers it unlocks audio here.
+ *   Lab.highlight(["C4","E4","G4"], "caption")   light up the main keyboard
+ *   Lab.noteOn(60) / Lab.noteOff(60)             hold/release a MIDI note (shows in the live strip)
+ *   Lab.onNotes(fn)                              fn(midis[]) whenever the user's held notes change
+ *   Lab.onAction(fn)                             fn('next'|'clear'|'undo'|'hear') from MIDI CC or laptop shortcuts
+ *   Lab.state                                    what this scene last saved with Lab.saveState (or null)
+ *   Lab.saveState(obj)                           persist progress (the app keeps it per scene + params)
+ *   Lab.report(markdown)                         post a result to the chat (as "Lab"); Claude sees it
+ *   Lab.params                                   object passed when the scene was opened
+ *   Lab.theory                                   small spelling helpers (see below)
+ *   Lab.staff({sharps, flats, notes, ...})        SVG string: treble staff with key signature + notes (see staff())
+ */
+(function () {
+  const send = (msg) => parent.postMessage({ lab: true, ...msg }, '*');
+  const noteListeners = [];
+  const actionListeners = [];
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== parent || !e.data || e.data.lab !== true) return;
+    if (e.data.type === 'notes') noteListeners.forEach((fn) => fn(e.data.held.slice()));
+    if (e.data.type === 'action') actionListeners.forEach((fn) => fn(e.data.action));
+  });
+
+  let params = {};
+  try { params = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'); } catch (_) { /* none */ }
+  const savedState = params.__state ?? null;
+  delete params.__state;
+
+  // ---- theory helpers (mirrors js/theory.js, kept tiny) ----
+  const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+  const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const ACC = { bb: -2, b: -1, '': 0, '#': 1, x: 2 };
+  const GLYPH = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+  const mod = (n, m) => ((n % m) + m) % m;
+  const parse = (name) => {
+    const m = /^([A-G])(bb|b|#|x|)$/.exec(name);
+    return { letter: m[1], acc: ACC[m[2]] };
+  };
+  const pc = (n) => mod(LETTER_PC[n.letter] + n.acc, 12);
+  const ascii = (n) => n.letter + ({ '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: 'x' })[n.acc];
+  const pretty = (n) => n.letter + GLYPH[n.acc];
+  const STEPS = { major: [2, 2, 1, 2, 2, 2, 1], minor: [2, 1, 2, 2, 1, 2, 2] };
+
+  // scale("F#") -> [{letter, acc, name:"F♯", ascii:"F#", pc, offset}, ...] (7 notes)
+  function scale(tonicName, mode = 'major') {
+    const t = parse(tonicName);
+    const li = LETTERS.indexOf(t.letter);
+    let off = 0;
+    return STEPS[mode].map((step, i) => {
+      const letter = LETTERS[(li + i) % 7];
+      let acc = mod(pc(t) + off - LETTER_PC[letter], 12);
+      if (acc > 6) acc -= 12;
+      const n = { letter, acc, offset: off };
+      off += step;
+      return { ...n, name: pretty(n), ascii: ascii(n), pc: pc(n) };
+    });
+  }
+
+  // withOctaves(notes, 4) -> ["C4","E4","G4"]; octave increments when letters wrap past B.
+  function withOctaves(notes, startOctave = 4) {
+    let oct = startOctave;
+    let prev = -1;
+    return notes.map((n) => {
+      const li = LETTERS.indexOf(n.letter);
+      if (prev >= 0 && li <= prev) oct += 1;
+      prev = li;
+      return (n.ascii || ascii(n)) + oct;
+    });
+  }
+
+  // ---- staff notation (treble clef) ----
+  // Glyphs are placed from their measured ink bounds, so they land on the right line/space whatever the font.
+  const CLEF_FONT = "'Apple Symbols','Bravura','Noto Music','Segoe UI Symbol',serif";
+  const ACC_FONT = "system-ui,-apple-system,'Segoe UI Symbol',sans-serif";
+  const SHARP_STEPS = [8, 5, 9, 6, 3, 7, 4]; // F5 C5 G5 D5 A4 E5 B4  (step 0 = E4, bottom line)
+  const FLAT_STEPS = [4, 7, 3, 6, 2, 5, 1];  // B4 E5 A4 D5 G4 C5 F4
+  const inkCache = {};
+  function ink(ch, font) {
+    const k = ch + font;
+    if (!inkCache[k]) {
+      const c = document.createElement('canvas').getContext('2d');
+      c.font = `100px ${font}`;
+      const m = c.measureText(ch);
+      inkCache[k] = { a: m.actualBoundingBoxAscent / 100, d: m.actualBoundingBoxDescent / 100 };
+    }
+    return inkCache[k];
+  }
+  const ACC_CH = { '-2': '𝄫', '-1': '♭', 0: '♮', 1: '♯', 2: '𝄪' };
+  const stepOf = (pitch) => {
+    const m = /^([A-G])(bb|b|#|x|)(-?\d)$/.exec(pitch);
+    return { step: LETTERS.indexOf(m[1]) + 7 * (Number(m[3]) - 4) - 2, acc: ACC[m[2]] };
+  };
+  const escXml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  /* staff({ sharps, flats, notes, width, sigColor })
+   *   notes: ["C4", ...] or [{ pitch:"F#4", color:"#c33", showAcc:true, label:"7" }, ...]
+   *   showAcc draws the note's accidental (♮ for a natural); sigColor colours the LAST key-signature accidental. */
+  function staff({ sharps = 0, flats = 0, notes = [], width = 360, sigColor = null } = {}) {
+    const G = 10, TOP = 30, BOT = TOP + 4 * G;
+    const hasLabels = notes.some((n) => n && n.label != null);
+    const H = BOT + 30 + (hasLabels ? 14 : 0);
+    const y = (st) => BOT - st * (G / 2);
+    const out = [];
+    for (let l = 0; l < 5; l++) out.push(`<line x1="0" x2="${width}" y1="${TOP + l * G}" y2="${TOP + l * G}" stroke="#666" stroke-width="1"/>`);
+    // clef: ink from ~1.7 spaces above the staff to ~1.5 below
+    const ck = ink('𝄞', CLEF_FONT);
+    const clefSize = (7.2 * G) / (ck.a + ck.d);
+    out.push(`<text x="2" y="${(TOP - 1.7 * G + ck.a * clefSize).toFixed(1)}" font-size="${clefSize.toFixed(1)}" font-family="${CLEF_FONT.replace(/"/g, '')}">𝄞</text>`);
+    const acc = (a, x, yy, color = '#1d1d1f') => {
+      const size = a < 0 ? 22 : 20;
+      const ch = ACC_CH[a];
+      const k = ink(ch, ACC_FONT);
+      const asc = k.a * size, desc = k.d * size;
+      // sharps/naturals: centre the ink on the line/space. flats: centre the bowl (bottom ~30% of the glyph).
+      const base = a < 0 ? yy - desc + 0.3 * (asc + desc) : yy + (asc - desc) / 2;
+      return `<text x="${x}" y="${base.toFixed(1)}" font-size="${size}" font-family="${ACC_FONT}" text-anchor="middle" fill="${color}">${ch}</text>`;
+    };
+    let x = 44;
+    for (let i = 0; i < sharps; i++, x += 11) out.push(acc(1, x, y(SHARP_STEPS[i]), sigColor && i === sharps - 1 ? sigColor : undefined));
+    for (let i = 0; i < flats; i++, x += 10) out.push(acc(-1, x, y(FLAT_STEPS[i]), sigColor && i === flats - 1 ? sigColor : undefined));
+    const list = notes.map((n) => (typeof n === 'string' ? { pitch: n } : n));
+    const start = Math.max(x + 22, 96);
+    const dx = list.length > 1 ? Math.min(40, (width - start - 14) / (list.length - 1)) : 0;
+    list.forEach((n, i) => {
+      const { step, acc: a } = stepOf(n.pitch);
+      const nx = start + i * dx, ny = y(step);
+      const col = n.color || '#1d1d1f';
+      for (let s = -2; s >= step; s -= 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="#666"/>`);
+      for (let s = 10; s <= step; s += 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="#666"/>`);
+      if (n.showAcc) out.push(acc(a, nx - 15, ny, col));
+      out.push(`<ellipse cx="${nx}" cy="${ny}" rx="6.5" ry="4.6" fill="none" stroke="${col}" stroke-width="2.2" transform="rotate(-20 ${nx} ${ny})"/>`);
+      if (n.label != null) out.push(`<text x="${nx}" y="${H - 4}" font-size="11" text-anchor="middle" fill="${n.color || '#6b6b70'}" font-family="${ACC_FONT}">${escXml(n.label)}</text>`);
+    });
+    return `<svg class="staff" viewBox="0 0 ${width} ${H}" role="img" aria-label="Staff">${out.join('')}</svg>`;
+  }
+
+  // ---- local synth: same timbre as the app's, but owned by this frame ----
+  let actx = null;
+  let master = null;
+  function audio() {
+    if (!actx) {
+      actx = new AudioContext();
+      master = actx.createGain();
+      master.gain.value = 0.22;
+      master.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  const midiOf = (p) => {
+    const m = /^([A-G])(bb|b|#|x|)(-?\d)$/.exec(String(p).trim());
+    if (!m) throw new Error(`bad pitch ${p}`);
+    return (Number(m[3]) + 1) * 12 + LETTER_PC[m[1]] + ACC[m[2]];
+  };
+  function voice(freq, start, end, vel = 0.7) {
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, start);
+    g.gain.linearRampToValueAtTime(0.6 * vel, start + 0.01);
+    g.gain.setTargetAtTime(0.25 * vel, start + 0.01, 0.2); // decay
+    g.gain.setTargetAtTime(0.0001, end, 0.04);              // release
+    const o1 = actx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    const o2 = actx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2;
+    const g2 = actx.createGain();
+    g2.gain.value = 0.12;
+    o1.connect(g);
+    o2.connect(g2).connect(g);
+    g.connect(master);
+    for (const o of [o1, o2]) { o.start(start); o.stop(end + 0.4); }
+  }
+  function play(notes, opts = {}) {
+    const ctx = audio();
+    const t0 = ctx.currentTime + 0.03;
+    const stagger = opts.arp ? 0.3 : 0;
+    notes.forEach((p, i) => {
+      const start = t0 + i * stagger;
+      const last = i === notes.length - 1;
+      const end = !stagger ? t0 + 1.4 : last ? start + 0.7 : start + stagger * 0.85;
+      voice(440 * Math.pow(2, (midiOf(p) - 69) / 12), start, end);
+    });
+  }
+
+  window.Lab = {
+    params,
+    play: (notes, opts = {}) => { try { play(notes, opts); } catch (err) { console.warn(err); } },
+    highlight: (notes, caption = '') => send({ type: 'highlight', notes, caption }),
+    noteOn: (midi) => send({ type: 'noteOn', midi }),
+    noteOff: (midi) => send({ type: 'noteOff', midi }),
+    state: savedState,
+    saveState: (state) => send({ type: 'saveState', state }),
+    onNotes: (fn) => noteListeners.push(fn),
+    onAction: (fn) => actionListeners.push(fn),
+    report: (text) => send({ type: 'report', text: String(text) }),
+    theory: { LETTERS, mod, parse, pc, pretty, ascii, scale, withOctaves },
+    staff,
+  };
+  // Forward key presses so the computer-keyboard piano keeps working while the scene has focus.
+  const typingIn = (t) => t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox'
+    && t.type !== 'button' && t.type !== 'range') || t.isContentEditable);
+  for (const [evt, kind] of [['keydown', 'down'], ['keyup', 'up']]) {
+    window.addEventListener(evt, (e) => {
+      if (typingIn(e.target)) return;
+      // action keys (Enter/Esc/Backspace/Space) are handled by the app; stop them clicking focused buttons here
+      if (['Enter', 'NumpadEnter', 'Escape', 'Backspace', 'Space'].includes(e.code)) e.preventDefault();
+      send({ type: 'key', kind, code: e.code, repeat: e.repeat, mod: e.metaKey || e.ctrlKey || e.altKey });
+    });
+  }
+
+  send({ type: 'ready' });
+})();

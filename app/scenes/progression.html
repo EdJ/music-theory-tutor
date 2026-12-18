@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Progression listener</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  .wrap { height: 100vh; overflow-y: auto; padding: 12px 18px; }
+  h2 { margin: 0 0 4px; font-size: 20px; }
+  .prompt { color: var(--ink); margin: 0 0 14px; max-width: 760px; }
+  .items { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .item h3 { margin: 0 0 8px; font-size: 17px; }
+  .chords { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .chord { padding: 4px 10px; border-radius: 8px; background: var(--soft); border: 1px solid #e6b88f; font-weight: 600; }
+  .chord small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .arrow { color: var(--muted); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; align-items: center; }
+  .row .k { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  button { font: inherit; font-size: 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.playing { outline: 2px solid var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+/* params: { title, prompt, showNotes (default true), items: [{ label, chords: [{ name, notes:["G2","F3","B3","D4"] }, ...] }] }
+ * Voice buttons play voice i through every chord in turn (voices are listed bottom to top). */
+const T = Lab.theory;
+const P = Lab.params;
+const DEFAULT = {
+  title: 'Two cadences into C',
+  prompt: 'Listen to each cadence, then use the voice buttons to follow one note at a time into the final C chord.',
+  items: [
+    { label: 'Perfect (V7 → I)', chords: [{ name: 'G7', notes: ['G2', 'F3', 'B3', 'D4'] }, { name: 'C', notes: ['C3', 'E3', 'C4', 'E4'] }] },
+    { label: 'Plagal (IV → I)', chords: [{ name: 'F', notes: ['F2', 'F3', 'A3', 'C4'] }, { name: 'C', notes: ['C3', 'E3', 'G3', 'C4'] }] },
+  ],
+};
+const ex = P.items ? P : DEFAULT;
+const showNotes = ex.showNotes !== false;
+const pretty = (p) => { const m = /^([A-G](?:bb|b|#|x)?)(-?\d)$/.exec(p); return m ? T.pretty(T.parse(m[1])) : p; };
+const voiceNames = (n) => (n === 4 ? ['Bass', 'Voice 2', 'Voice 3', 'Top'] : Array.from({ length: n }, (_, i) => (i === 0 ? 'Bass' : i === n - 1 ? 'Top' : `Voice ${i + 1}`)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function playSeq(chords, { arp = false } = {}) {
+  for (const c of chords) {
+    Lab.highlight(c.notes, c.name);
+    Lab.play(c.notes, { arp });
+    await sleep(arp ? 300 * c.notes.length + 500 : 1300);
+  }
+}
+async function playVoice(chords, i) {
+  for (const c of chords) {
+    const p = c.notes[i];
+    if (!p) continue;
+    Lab.highlight([p], `${c.name}: ${voiceNames(c.notes.length)[i].toLowerCase()}`);
+    Lab.play([p]);
+    await sleep(750);
+  }
+}
+
+function render() {
+  const app = document.getElementById('app');
+  app.innerHTML = `<h2>${ex.title || 'Progressions'}</h2>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}<div class="items"></div>`;
+  const box = app.querySelector('.items');
+  ex.items.forEach((it) => {
+    const d = document.createElement('div');
+    d.className = 'item';
+    const chordsHtml = it.chords.map((c) => `<span class="chord">${c.name}${showNotes ? `<small>${c.notes.map(pretty).join(' ')}</small>` : ''}</span>`).join('<span class="arrow">→</span>');
+    const nv = Math.max(...it.chords.map((c) => c.notes.length));
+    d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}<div class="chords">${chordsHtml}</div>
+      <div class="row"><button class="primary" data-a="play">▶ Play</button><button data-a="arp">▶ Slowly, note by note</button></div>
+      <div class="row"><span class="k">Follow one voice:</span>${voiceNames(nv).map((v, i) => `<button data-v="${i}">${v}</button>`).join('')}</div>`;
+    d.querySelectorAll('button').forEach((b) => {
+      b.onclick = async () => {
+        b.classList.add('playing');
+        if (b.dataset.a === 'play') await playSeq(it.chords);
+        else if (b.dataset.a === 'arp') await playSeq(it.chords, { arp: true });
+        else await playVoice(it.chords, Number(b.dataset.v));
+        b.classList.remove('playing');
+      };
+    });
+    box.append(d);
+  });
+}
+Lab.onAction((a) => { if (a === 'hear') document.querySelector('[data-a="play"]')?.click(); });
+render();
+</script>
+</body>
+</html>

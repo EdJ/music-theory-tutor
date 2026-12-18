@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tritone substitution</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; --bluesoft:#e8f0fa; --green:#2e7d32; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  .wrap { display: flex; gap: 18px; padding: 10px 16px; height: 100vh; }
+  .left { flex: 1 1 55%; min-width: 0; display: flex; }
+  svg { width: 100%; height: 100%; display: block; }
+  .right { flex: 1 1 45%; min-width: 240px; overflow-y: auto; }
+  h2 { margin: 0 0 6px; font-size: 20px; }
+  .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin-top: 10px; }
+  .roots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 4px; }
+  button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.reveal { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .chord { font-size: 17px; margin: 2px 0; }
+  .chord b { font-size: 19px; }
+  .dom { color: var(--accent); } .sub { color: var(--blue); } .ton { color: var(--green); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  li { margin: 2px 0; }
+  .muted { color: var(--muted); }
+  /* svg */
+  .ring { fill: none; stroke: var(--line); }
+  .pc circle { fill: #fff; stroke: #ccc; stroke-width: 1.2; }
+  .pc text { text-anchor: middle; dominant-baseline: central; font-size: 15px; font-weight: 600; fill: #999; }
+  .pc.d circle { fill: var(--soft); stroke: var(--accent); stroke-width: 2; } .pc.d text { fill: var(--ink); }
+  .pc.s circle { fill: var(--bluesoft); stroke: var(--blue); stroke-width: 2; } .pc.s text { fill: var(--ink); }
+  .pc.ds circle { fill: url(#both); stroke: #7a4f8f; stroke-width: 2.5; } .pc.ds text { fill: var(--ink); }
+  .pc.t circle { stroke: var(--green); stroke-width: 3; }
+  .poly-d { fill: rgba(224,123,57,.12); stroke: var(--accent); stroke-width: 2; }
+  .poly-s { fill: rgba(59,124,196,.12); stroke: var(--blue); stroke-width: 2; }
+  .tritone { stroke: #7a4f8f; stroke-width: 4; stroke-linecap: round; }
+  .res { stroke: var(--green); stroke-width: 2.5; fill: none; marker-end: url(#arr); }
+  .lbl { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="left"><svg id="svg" viewBox="0 0 520 520"></svg></div>
+  <div class="right" id="info"></div>
+</div>
+<script src="lab.js"></script>
+<script>
+const T = Lab.theory;
+// Conventional key names by pitch class (used to spell each V7 inside its own key)
+const KEY = { 0:'C', 1:'Db', 2:'D', 3:'Eb', 4:'E', 5:'F', 6:'Gb', 7:'G', 8:'Ab', 9:'A', 10:'Bb', 11:'B' };
+const PLAIN = ['C', 'C♯/D♭', 'D', 'E♭', 'E', 'F', 'F♯/G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+const DOM_ROOTS = [7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5, 0]; // picker order: fifths from G
+
+let root = Lab.params.root != null ? T.pc(T.parse(Lab.params.root)) : 7; // dominant root pc (G)
+let shown = root === 7; // the worked example (G7) starts revealed; others hide the answer
+
+// V7 of a key spelled from that key's scale: degrees 5, 7, 2, 4
+function v7(rootPc) {
+  const sc = T.scale(KEY[(rootPc + 5) % 12]);
+  return [sc[4], sc[6], sc[1], sc[3]]; // root, 3rd, 5th, 7th
+}
+function tonic(rootPc) { const sc = T.scale(KEY[(rootPc + 5) % 12]); return [sc[0], sc[2], sc[4]]; }
+
+const CX = 260, CY = 260, R = 190;
+const pos = (pc, r = R) => { const a = (pc / 12) * 2 * Math.PI - Math.PI / 2; return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; };
+
+function draw() {
+  const d = v7(root), s = v7((root + 6) % 12), t = tonic(root);
+  const dset = new Set(d.map((n) => n.pc)), sset = new Set(s.map((n) => n.pc)), tset = new Set(t.map((n) => n.pc));
+  const nameAt = {};
+  t.forEach((n) => { nameAt[n.pc] = n.name; });
+  if (shown) s.forEach((n) => { nameAt[n.pc] = n.name; });
+  d.forEach((n) => { nameAt[n.pc] = nameAt[n.pc] && nameAt[n.pc] !== n.name ? `${n.name}/${nameAt[n.pc]}` : n.name; });
+
+  const out = [`<defs>
+      <linearGradient id="both" x1="0" x2="1"><stop offset="50%" stop-color="#fbeee2"/><stop offset="50%" stop-color="#e8f0fa"/></linearGradient>
+      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"/></marker>
+    </defs>`, `<circle class="ring" cx="${CX}" cy="${CY}" r="${R}"/>`];
+  const poly = (notes, cls) => `<polygon class="${cls}" points="${notes.map((n) => pos(n.pc).join(',')).join(' ')}"/>`;
+  out.push(poly(d, 'poly-d'));
+  if (shown) out.push(poly(s, 'poly-s'));
+  // the shared tritone: a diameter (3rd and 7th of the dominant)
+  const [a, b] = [pos(d[1].pc, R - 24), pos(d[3].pc, R - 24)];
+  out.push(`<line class="tritone" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`);
+  // label at the centre, nudged off the line (which always passes through the centre)
+  const nx = -(b[1] - a[1]), ny = b[0] - a[0], nl = Math.hypot(nx, ny) || 1;
+  const lx = CX + (nx / nl) * 80, ly = CY + (ny / nl) * 80;
+  out.push(`<text class="lbl" x="${lx}" y="${ly - 7}">tritone = 6 semitones,</text><text class="lbl" x="${lx}" y="${ly + 8}">half the circle</text>`);
+  // resolution arrows: 3rd up a semitone to the tonic root, 7th down a semitone to the tonic 3rd
+  const arc = (from, to) => {
+    const [x1, y1] = pos(from, R + 34), [x2, y2] = pos(to, R + 34);
+    return `<path class="res" d="M${x1},${y1} A ${R + 34} ${R + 34} 0 0 ${T.mod(to - from, 12) === 1 ? 1 : 0} ${x2},${y2}"/>`;
+  };
+  out.push(arc(d[1].pc, t[0].pc), arc(d[3].pc, t[1].pc));
+  for (let pc = 0; pc < 12; pc++) {
+    const inD = dset.has(pc), inS = shown && sset.has(pc);
+    const cls = ['pc', inD && inS ? 'ds' : inD ? 'd' : inS ? 's' : '', tset.has(pc) ? 't' : ''].join(' ');
+    const [x, y] = pos(pc);
+    out.push(`<g class="${cls}"><circle cx="${x}" cy="${y}" r="24"/><text x="${x}" y="${y}">${nameAt[pc] || PLAIN[pc]}</text></g>`);
+  }
+  document.getElementById('svg').innerHTML = out.join('');
+}
+
+function info() {
+  const d = v7(root), s = v7((root + 6) % 12), t = tonic(root);
+  const names = (ns) => ns.map((n) => n.name).join(' ');
+  const domName = `${d[0].name}7`, subName = `${s[0].name}7`, tonName = t[0].name;
+  const picker = DOM_ROOTS.map((pc) => { const n = v7(pc)[0].name; return `<button data-pc="${pc}" class="${pc === root ? 'on' : ''}">${n}7</button>`; }).join('');
+  document.getElementById('info').innerHTML = `
+    <h2>Tritone substitution</h2>
+    <div class="k">Pick a dominant 7th</div><div class="roots">${picker}</div>
+    <div class="k">Chords</div>
+    <div class="chord dom"><b>${domName}</b> &nbsp;${names(d)} <span class="muted">(V7 of ${tonName})</span></div>
+    ${shown ? `<div class="chord sub"><b>${subName}</b> &nbsp;${names(s)} <span class="muted">(root a tritone away)</span></div>`
+            : `<div class="row"><button class="reveal" id="reveal">Show the tritone substitute</button></div>`}
+    <div class="chord ton"><b>${tonName}</b> &nbsp;${names(t)} <span class="muted">(where both resolve)</span></div>
+    <div class="k">Read the diagram</div>
+    <ul>
+      <li>The <b style="color:#7a4f8f">purple line</b> is ${domName}'s tritone, ${d[1].name}–${d[3].name}. It goes straight through the centre because 6 semitones is half the circle.</li>
+      <li>Turning a shape halfway round (+6) leaves that line where it is, with its two ends swapped.${shown ? ` The <span class="sub">blue</span> ${subName} shares exactly those two notes: ${s[3].name} = ${d[1].name} and ${s[1].name} = ${d[3].name}.` : ''}</li>
+      <li><span class="ton">Green arrows</span>: ${d[1].name} rises a semitone to ${t[0].name}, and ${d[3].name} falls a semitone to ${t[1].name}. ${shown ? 'This is the same in both chords.' : ''}</li>
+      ${shown ? `<li>Bass: ${d[0].name} → ${t[0].name} falls a 5th, while ${s[0].name} → ${t[0].name} slides down a semitone.</li>` : ''}
+    </ul>
+    <div class="k">Listen</div>
+    <div class="row"><button id="p-dom">▶ ${domName} → ${tonName}</button>${shown ? `<button id="p-sub">▶ ${subName} → ${tonName}</button>` : ''}</div>`;
+  document.querySelectorAll('[data-pc]').forEach((b) => { b.onclick = () => { root = Number(b.dataset.pc); shown = false; render(); }; });
+  const rv = document.getElementById('reveal'); if (rv) rv.onclick = () => { shown = true; render(); };
+  const play = async (ch) => {
+    const a = T.withOctaves(ch, 3), z = T.withOctaves([...t, t[0]], 3);
+    Lab.highlight(a, ch === d ? domName : subName); Lab.play(a);
+    await new Promise((r) => setTimeout(r, 1200));
+    Lab.highlight(z, tonName); Lab.play(z);
+  };
+  const pd = document.getElementById('p-dom'); if (pd) pd.onclick = () => play(d);
+  const ps = document.getElementById('p-sub'); if (ps) ps.onclick = () => play(s);
+}
+function render() { draw(); info(); }
+render();
+</script>
+</body>
+</html>

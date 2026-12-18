@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why key signatures grow in fifths</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; --bluesoft:#e8f0fa; --bad:#c62828; --good:#2e7d32; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  .wrap { height: 100vh; display: flex; flex-direction: column; padding: 12px 18px; gap: clamp(8px, 2.5vh, 22px); }
+  .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .head h2 { margin: 0; font-size: 19px; flex: 1; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .keys { display: flex; gap: 4px; }
+  .keys span { min-width: 30px; text-align: center; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .keys span.done { border-color: #e6b88f; color: var(--ink); }
+  .keys span.cur { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .board { display: grid; grid-template-columns: 120px repeat(12, minmax(0, 1fr)); column-gap: 18px; row-gap: 6px; align-items: center; }
+  .rowlabel { font-weight: 650; font-size: 15px; }
+  .rowlabel small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .tile { position: relative; height: clamp(44px, 9vh, 72px); border: 1.5px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center;
+          font-size: clamp(18px, 3.4vh, 26px); font-weight: 600; background: #fff; transition: background .3s, border-color .3s, transform .3s; }
+  .tile .deg { position: absolute; top: 1px; left: 5px; font-size: 10px; font-weight: 500; color: var(--muted); }
+  .tile.lower { background: var(--bluesoft); border-color: #a9c4e6; }
+  .tile.upper { background: var(--soft); border-color: #e6b88f; }
+  .tile.shared { box-shadow: 0 0 0 3px rgba(192,96,26,.25); }
+  .tile.bad { border-color: var(--bad); color: var(--bad); background: #fdecec; }
+  .tile.fixed { border-color: var(--good); color: var(--good); background: #e9f5ea; transform: translateY(-2px); }
+  .step { position: absolute; left: calc(100% + 9px); top: 50%; transform: translate(-50%, -50%); z-index: 1; font-size: 12px; font-weight: 700;
+          min-width: 18px; padding: 0 3px; text-align: center; border-radius: 8px; background: #fff; color: var(--muted); border: 1px solid var(--line); }
+  .step.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
+  .step.good { color: #fff; background: var(--good); border-color: var(--good); }
+  .brackets { height: 14px; position: relative; }
+  .tetra { font-size: 11px; color: var(--muted); text-align: center; border-top: 2px solid; padding-top: 1px; }
+  .tetra.lower { border-color: #a9c4e6; } .tetra.upper { border-color: #e6b88f; }
+  .arrow { grid-column: 2 / -1; text-align: center; color: var(--accent); font-size: 12px; height: 16px; }
+
+  .bottom { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 460px); gap: 18px; align-items: start; }
+  .explain { font-size: 16px; max-width: 640px; }
+  .explain p { margin: 0 0 8px; }
+  .explain .q { font-weight: 650; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .sigbox .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .staff { width: 100%; height: auto; display: block; }
+  .order { font-size: 15px; letter-spacing: .02em; }
+  .order b { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+const T = Lab.theory;
+const SEQ = {
+  sharps: ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'],
+  flats: ['C', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'],
+};
+const pretty = (a) => T.pretty(T.parse(a));
+const stepsOf = (notes) => notes.slice(1).map((n, i) => T.mod(n.pc - notes[i].pc, 12));
+const MAJOR = [2, 2, 1, 2, 2, 2, 1];
+
+// state: mode, t (transition index: from SEQ[t] to SEQ[t+1]), phase (0 intro, 1 problem, 2 fixed, 3 summary)
+let mode = Lab.params.mode === 'flats' ? 'flats' : 'sharps';
+let t = 0, phase = 0;
+const s0 = Lab.state;
+if (s0 && SEQ[s0.mode]) { mode = s0.mode; t = s0.t | 0; phase = s0.phase | 0; }
+
+function full(name) { const sc = T.scale(name); return [...sc, sc[0]]; }
+// the new key spelled with the OLD key signature (what you'd get if nothing changed)
+function naive(newName, oldName) {
+  const sig = {};
+  T.scale(oldName).forEach((n) => { sig[n.letter] = n.acc; });
+  return full(newName).map((n) => {
+    const m = { letter: n.letter, acc: sig[n.letter] };
+    return { ...m, name: T.pretty(m), ascii: T.ascii(m), pc: T.pc(m) };
+  });
+}
+
+function tiles(notes, col0, cls, opts = {}) {
+  const st = stepsOf(notes);
+  return notes.map((n, i) => {
+    const deg = i === 7 ? 1 : i + 1;
+    const c = [i <= 3 ? 'lower' : 'upper'];
+    if (opts.shared?.includes(i)) c.push('shared');
+    if (opts.bad === i) c.push('bad');
+    if (opts.fixed === i) c.push('fixed');
+    let step = '';
+    if (i < 7) {
+      const want = MAJOR[i];
+      const k = opts.checkSteps?.includes(i) ? (st[i] === want ? 'good' : 'bad') : '';
+      step = `<span class="step ${k}">${st[i]}</span>`;
+    }
+    return `<div class="tile ${c.join(' ')}" style="grid-column:${col0 + i + 2}"><span class="deg">${deg}</span>${n.name}${step}</div>`;
+  }).join('');
+}
+const bracket = (col0) => `<div class="tetra lower" style="grid-column:${col0 + 2} / span 4">lower 2 2 1</div>
+  <div class="tetra upper" style="grid-column:${col0 + 6} / span 4">upper 2 2 1</div>`;
+
+function sigCount(i) { return mode === 'sharps' ? { sharps: i } : { flats: i }; }
+const ACC_ORDER = { sharps: ['F#', 'C#', 'G#', 'D#', 'A#', 'E#', 'B#'], flats: ['Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb', 'Fb'] };
+
+function render() {
+  Lab.saveState({ mode, t, phase });
+  const seq = SEQ[mode];
+  const up = mode === 'sharps';
+  const oldK = seq[t], newK = seq[t + 1];
+  const keys = seq.map((k, i) => `<span class="${i === (phase >= 2 || phase === 3 ? t + 1 : t) ? 'cur' : i <= t ? 'done' : ''}">${pretty(k)}</span>`).join('');
+  const head = `<div class="head"><h2>Why key signatures grow ${up ? 'a sharp' : 'a flat'} at a time</h2>
+    <button id="m-sharps" class="${up ? 'on' : ''}">Sharps (up a 5th)</button><button id="m-flats" class="${up ? '' : 'on'}">Flats (down a 5th)</button>
+    <div class="keys">${keys}</div></div>`;
+
+  let board = '', text = '', staffHtml = '', acts = '';
+  const oldNotes = full(oldK);
+  const added = ACC_ORDER[mode].slice(0, phase >= 2 ? t + 1 : t);
+
+  if (phase === 0) {
+    board = `<div class="board">
+      <div class="rowlabel">${pretty(oldK)} major</div>${tiles(oldNotes, 2, '', {})}
+      <div></div>${bracket(2)}</div>`;
+    text = `<p>Every major scale has the same step pattern: <b>2 2 1 · 2 · 2 2 1</b>. It splits into two identical four-note groups (<b>tetrachords</b>, ${'<span style="color:var(--blue)">blue</span>'} and <span style="color:var(--accent)">orange</span>), each stepping <b>2 2 1</b>, joined by a whole step.</p>
+      <p>${up ? `So the top group of ${pretty(oldK)} major, starting on its <b>5th degree</b>, already has the right shape to be the <i>bottom</i> group of another major scale.`
+              : `So the bottom group of ${pretty(oldK)} major, ending on its <b>4th degree</b>, already has the right shape to be the <i>top</i> group of another major scale.`}</p>
+      <p class="q">Press Next to build that scale.</p>`;
+    staffHtml = Lab.staff({ ...sigCount(t), notes: T.withOctaves(oldNotes, 4), width: 360 });
+    acts = `<button id="hear-old">▶ Hear ${pretty(oldK)} major</button>`;
+  } else if (phase === 1 || phase === 2) {
+    const nv = naive(newK, oldK);
+    const fixedNotes = full(newK);
+    const shown = phase === 1 ? nv : fixedNotes;
+    const changed = nv.findIndex((n, i) => n.acc !== fixedNotes[i].acc);
+    // align the shared tetrachord vertically
+    const oldCol = up ? 0 : 4, newCol = up ? 4 : 0;
+    const sharedOld = up ? [4, 5, 6, 7] : [0, 1, 2, 3];
+    const sharedNew = up ? [0, 1, 2, 3] : [4, 5, 6, 7];
+    const checkSteps = up ? [4, 5, 6] : [0, 1, 2];
+    board = `<div class="board">
+      <div class="rowlabel">${pretty(oldK)} major<small>${t === 0 ? 'no sharps or flats' : `${t} ${up ? 'sharp' : 'flat'}${t > 1 ? 's' : ''}`}</small></div>${tiles(oldNotes, oldCol, '', { shared: sharedOld })}
+      <div class="arrow">${up ? `${pretty(oldK)}'s top group becomes the bottom group of ${pretty(newK)} ↓` : `${pretty(oldK)}'s bottom group becomes the top group of ${pretty(newK)} ↓`}</div>
+      <div class="rowlabel">${pretty(newK)} major<small>${phase === 1 ? `using ${pretty(oldK)}'s key signature` : 'corrected'}</small></div>${tiles(shown, newCol, '', { shared: sharedNew, checkSteps, bad: phase === 1 ? null : null, fixed: phase === 2 ? changed : null })}
+      <div></div>${bracket(newCol)}</div>`;
+    const grp = up ? 'top' : 'bottom';
+    if (phase === 1) {
+      const got = stepsOf(nv).slice(checkSteps[0], checkSteps[0] + 3).join(' ');
+      text = `<p>Starting ${pretty(newK)} major on ${pretty(oldK)}'s ${up ? '5th' : '4th'} degree and keeping ${pretty(oldK)}'s key signature, the ${up ? 'bottom' : 'top'} group is already fine.</p>
+        <p>But the new ${grp} group steps <b style="color:var(--bad)">${got}</b> where a major scale needs <b>2 2 1</b>.</p>
+        <p class="q">Which single note has to move, and which way? Which scale degree of ${pretty(newK)} is it? Listen to both, then press Next to check.</p>`;
+      staffHtml = Lab.staff({ ...sigCount(t), notes: T.withOctaves(nv, 4), width: 360 });
+      acts = `<button id="hear-naive">▶ Hear it with ${pretty(oldK)}'s signature</button>`;
+    } else {
+      const n = fixedNotes[changed];
+      const deg = changed + 1;
+      text = `<p><b>${nv[changed].name} → ${n.name}</b>: degree ${deg} of ${pretty(newK)} major ${up ? 'rises' : 'falls'} a semitone, and the ${grp} group steps <b style="color:var(--good)">2 2 1</b> again.</p>
+        <p>${up ? `It's the <b>7th degree</b>, the leading tone: it has to sit a semitone under the new tonic ${pretty(newK)}.`
+                : `It's the <b>4th degree</b>: it has to sit a semitone above the 3rd.`} That one note is the new ${up ? 'sharp' : 'flat'} added to the key signature.</p>
+        <p class="q">${t < 6 ? 'Press Next for the following key.' : 'Press Next for the whole pattern.'}</p>`;
+      staffHtml = Lab.staff({ ...sigCount(t + 1), sigColor: '#c0601a', notes: T.withOctaves(fixedNotes, 4).map((p, i) => ({ pitch: p, color: i === changed ? '#2e7d32' : undefined })), width: 360 });
+      acts = `<button id="hear-naive">▶ Before</button><button id="hear-fixed">▶ After</button>`;
+    }
+  } else {
+    const order = ACC_ORDER[mode].map((a) => `<b>${pretty(a)}</b>`).join(' &nbsp; ');
+    board = `<div class="order">${up ? 'Sharps' : 'Flats'} in the order they arrived: ${order}</div>`;
+    text = `<p class="q">Look at the order the ${up ? 'sharps' : 'flats'} arrived in. What interval separates each one from the next?</p>
+      <p class="q">And why must that be the same interval as the one between the keys themselves?</p>
+      <p>${up ? 'Then switch to Flats and see what changes.' : 'Then compare it with the order of sharps.'}</p>`;
+    staffHtml = Lab.staff({ ...sigCount(7), width: 360 });
+    acts = '';
+  }
+
+  document.getElementById('app').innerHTML = `${head}${board}
+    <div class="bottom">
+      <div class="explain">${text}<div class="actions">${acts}
+        ${phase > 0 ? '<button id="back">← Back</button>' : ''}${phase < 3 ? '<button id="next" class="primary">Next →</button>' : '<button id="restart">Start again</button>'}</div></div>
+      <div class="sigbox"><div class="k">Key signature${added.length ? ': ' + added.map(pretty).join(' ') : ''}</div>${staffHtml}</div>
+    </div>`;
+
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  on('next', next);
+  on('back', back);
+  on('restart', () => { t = 0; phase = 0; render(); });
+  on('m-sharps', () => { mode = 'sharps'; t = 0; phase = 0; render(); });
+  on('m-flats', () => { mode = 'flats'; t = 0; phase = 0; render(); });
+  const playScale = (notes, label) => { const p = T.withOctaves(notes, 4); Lab.highlight(p, label); Lab.play(p, { arp: true }); };
+  on('hear-old', () => playScale(oldNotes, `${pretty(oldK)} major`));
+  on('hear-naive', () => playScale(naive(newK, oldK), `${pretty(newK)} with ${pretty(oldK)}'s signature`));
+  on('hear-fixed', () => playScale(full(newK), `${pretty(newK)} major`));
+}
+
+function next() {
+  if (phase === 0) phase = 1;
+  else if (phase === 1) phase = 2;
+  else if (phase === 2) { if (t < 6) { t += 1; phase = 1; } else phase = 3; }
+  render();
+}
+function back() {
+  if (phase === 3) phase = 2;
+  else if (phase === 2) phase = 1;
+  else if (phase === 1) { if (t > 0) { t -= 1; phase = 2; } else phase = 0; }
+  render();
+}
+Lab.onAction((a) => {
+  if (a === 'next') next();
+  else if (a === 'undo') back();
+  else if (a === 'hear') document.querySelector('#hear-fixed, #hear-naive, #hear-old')?.click();
+});
+render();
+</script>
+</body>
+</html>

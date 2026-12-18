@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Circle of fifths</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  /* Fit the frame: the circle scales with the available height; the info column scrolls if it must. */
+  .wrap { display: flex; gap: 20px; padding: 10px 14px; height: 100vh; }
+  .left { flex: 1 1 58%; min-width: 0; display: flex; flex-direction: column; }
+  .right { flex: 1 1 42%; min-width: 200px; overflow-y: auto; }
+  svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; user-select: none; }
+  @media (max-width: 560px) { .wrap { flex-direction: column; } .left { flex: none; height: 70vh; } }
+  .bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  label { color: var(--muted); font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+  .node circle { fill: #fff; stroke: #bbb; stroke-width: 1.2; cursor: pointer; transition: fill .2s, stroke .2s; }
+  .node:hover circle { stroke: var(--muted); }
+  .node.inscale circle { fill: var(--soft); stroke: #e6b88f; }
+  .node.tonic circle { fill: var(--accent); stroke: var(--accent); }
+  .node.tonic text.major { fill: #fff; }
+  .node.held circle { stroke: var(--blue); stroke-width: 3; }
+  .node text { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+  .node text.major { font-size: 17px; font-weight: 650; }
+  .node text.minor { font-size: 11px; fill: var(--muted); }
+  .node text.roman { font-size: 11px; font-weight: 700; fill: var(--accent); }
+  .node text.sig { font-size: 10px; fill: var(--muted); }
+  .poly-scale { fill: rgba(224,123,57,.08); stroke: rgba(224,123,57,.45); stroke-width: 1.5; }
+  .poly-chord { fill: rgba(224,123,57,.22); stroke: var(--accent); stroke-width: 2; }
+  .poly-held { fill: rgba(59,124,196,.18); stroke: var(--blue); stroke-width: 2.5; }
+  .ring { fill: none; stroke: var(--line); }
+  h2 { margin: 0 0 2px; font-size: 22px; }
+  .sub { color: var(--muted); margin-bottom: 12px; }
+  .row { margin: 6px 0; }
+  .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .chips span { display: inline-block; padding: 1px 7px; margin: 2px 3px 2px 0; border: 1px solid var(--line); border-radius: 5px; }
+  .chips span.chord { cursor: pointer; }
+  .chips span.chord:hover { border-color: var(--accent); }
+  .held-line { color: var(--blue); min-height: 1.4em; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  .staff { width: 100%; max-width: 360px; height: auto; display: block; margin: 4px 0 2px; }
+  .sigtext { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="left">
+    <div class="bar">
+      <button id="m-fifths" class="on">Circle of fifths</button>
+      <button id="m-chroma">Semitone circle</button>
+      <label><input type="checkbox" id="show-scale" checked> scale shape</label>
+      <label><input type="checkbox" id="show-minor" checked> relative minors</label>
+    </div>
+    <svg id="svg" viewBox="0 0 520 520"></svg>
+  </div>
+  <div class="right" id="info"></div>
+</div>
+<script src="lab.js"></script>
+<script>
+const T = Lab.theory;
+const NS = 'http://www.w3.org/2000/svg';
+const C = 260, R = 200, R_MINOR = 142;
+const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+// Display name per pitch class (as a major key) and its relative minor.
+const MAJOR = { 0:'C', 7:'G', 2:'D', 9:'A', 4:'E', 11:'B', 6:'F#', 1:'Db', 8:'Ab', 3:'Eb', 10:'Bb', 5:'F' };
+const ALT = { 6: 'Gb', 1: 'C#', 11: 'Cb' }; // enharmonic alternatives shown small
+const pretty = (s) => s.replace(/^([A-G])#/, '$1♯').replace(/^([A-G])b/, '$1♭');
+const SHARPS = ['F#','C#','G#','D#','A#','E#','B#'];
+const FLATS = ['Bb','Eb','Ab','Db','Gb','Cb','Fb'];
+
+const state = { mode: 'fifths', key: 0, chord: null, held: [], angles: {}, targets: {} };
+
+function signature(pcKey) {
+  const i = FIFTHS.indexOf(pcKey);
+  if (i === 0) return { text: 'no sharps or flats', list: [] };
+  if (i <= 6) return { text: `${i} sharp${i > 1 ? 's' : ''}`, list: SHARPS.slice(0, i), alt: i === 6 ? '(= G♭: 6 flats)' : '' };
+  const n = 12 - i;
+  return { text: `${n} flat${n > 1 ? 's' : ''}`, list: FLATS.slice(0, n) };
+}
+const sigShort = (pcKey) => {
+  const i = FIFTHS.indexOf(pcKey);
+  return i === 0 ? '' : i <= 6 ? `${i}♯` : `${12 - i}♭`;
+};
+const minorOf = (pcKey) => {
+  const s = T.scale(MAJOR[pcKey]);
+  return s[5]; // degree 6 of the major scale
+};
+
+// ---- layout / animation ----
+const order = () => (state.mode === 'fifths' ? FIFTHS : [...Array(12).keys()]);
+function setTargets() {
+  order().forEach((pc, i) => { state.targets[pc] = (i / 12) * Math.PI * 2 - Math.PI / 2; });
+}
+setTargets();
+Object.assign(state.angles, state.targets);
+const pos = (pc, r) => [C + r * Math.cos(state.angles[pc]), C + r * Math.sin(state.angles[pc])];
+
+let anim = null;
+function animateTo() {
+  const from = { ...state.angles };
+  setTargets();
+  const t0 = performance.now(), dur = 700;
+  cancelAnimationFrame(anim);
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    for (const pc in state.targets) {
+      let d = state.targets[pc] - from[pc];
+      d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest way round
+      state.angles[pc] = from[pc] + d * e;
+    }
+    draw();
+    if (k < 1) anim = requestAnimationFrame(step);
+  };
+  anim = requestAnimationFrame(step);
+}
+
+// ---- drawing ----
+const svg = document.getElementById('svg');
+const el = (tag, attrs = {}, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  return n;
+};
+function polygon(pcs, cls, r = R) {
+  // connect in current circle order so the shape reads as a shape
+  const ordered = order().filter((pc) => pcs.includes(pc));
+  if (ordered.length < 2) return null;
+  return el('polygon', { class: cls, points: ordered.map((pc) => pos(pc, r).join(',')).join(' ') });
+}
+
+function draw() {
+  svg.replaceChildren();
+  svg.append(el('circle', { class: 'ring', cx: C, cy: C, r: R }));
+  const sc = T.scale(MAJOR[state.key]);
+  const scalePcs = sc.map((n) => n.pc);
+  if (document.getElementById('show-scale').checked) {
+    const p = polygon(scalePcs, 'poly-scale'); if (p) svg.append(p);
+  }
+  if (state.chord) { const p = polygon(state.chord.pcs, 'poly-chord'); if (p) svg.append(p); }
+  const heldPcs = [...new Set(state.held.map((m) => T.mod(m, 12)))];
+  { const p = polygon(heldPcs, 'poly-held'); if (p) svg.append(p); }
+
+  const romans = { 0: 'I', 3: 'IV', 4: 'V' };
+  const showMinor = document.getElementById('show-minor').checked && state.mode === 'fifths';
+  for (const pc of FIFTHS) {
+    const [x, y] = pos(pc, R);
+    const g = el('g', { class: 'node' });
+    if (scalePcs.includes(pc)) g.classList.add('inscale');
+    if (pc === state.key) g.classList.add('tonic');
+    if (heldPcs.includes(pc)) g.classList.add('held');
+    g.append(el('circle', { cx: x, cy: y, r: 27 }));
+    g.append(el('text', { class: 'major', x, y: y - (ALT[pc] ? 5 : 0) }, pretty(MAJOR[pc])));
+    if (ALT[pc]) g.append(el('text', { class: 'sig', x, y: y + 11 }, pretty(ALT[pc])));
+    if (state.mode === 'fifths') {
+      const [sx, sy] = pos(pc, R + 42);
+      g.append(el('text', { class: 'sig', x: sx, y: sy }, sigShort(pc)));
+    }
+    const deg = sc.findIndex((n) => n.pc === pc);
+    if (deg in romans && state.mode === 'fifths') {
+      const [rx, ry] = pos(pc, R - 44);
+      g.append(el('text', { class: 'roman', x: rx, y: ry }, romans[deg]));
+    }
+    if (showMinor) {
+      const [mx, my] = pos(pc, R_MINOR - 30);
+      g.append(el('text', { class: 'minor', x: mx, y: my }, pretty(minorOf(pc).ascii) + 'm'));
+    }
+    g.addEventListener('click', () => selectKey(pc, true));
+    svg.append(g);
+  }
+  const label = state.mode === 'fifths' ? 'each step = 7 semitones' : 'each step = 1 semitone';
+  svg.append(el('text', { x: C, y: C, 'text-anchor': 'middle', fill: '#aaa', 'font-size': 12 }, label));
+}
+
+// ---- staff: key signature + the scale, as written in sheet music ----
+function staffSvg(pcKey) {
+  const i = FIFTHS.indexOf(pcKey);
+  const sc = T.scale(MAJOR[pcKey]);
+  return Lab.staff({ sharps: i <= 6 ? i : 0, flats: i > 6 ? 12 - i : 0, notes: T.withOctaves([...sc, sc[0]], 4) });
+}
+
+// ---- info panel ----
+function chordOf(sc, degs, label) {
+  const notes = degs.map((d) => sc[d % 7]);
+  const startOct = notes[0].pc >= 7 ? 3 : 4;
+  return { label, names: notes.map((n) => n.name), pitches: T.withOctaves(notes, startOct), pcs: notes.map((n) => n.pc) };
+}
+function chordsFor(pcKey) {
+  const sc = T.scale(MAJOR[pcKey]);
+  const name = (c, q) => c.names[0] + q;
+  const I = chordOf(sc, [0, 2, 4]), IV = chordOf(sc, [3, 5, 7]), V = chordOf(sc, [4, 6, 8]);
+  I.label = `I = ${name(I, '')}`; IV.label = `IV = ${name(IV, '')}`; V.label = `V = ${name(V, '')}`;
+  return { sc, I, IV, V };
+}
+function selectChord(ch, play = true) {
+  state.chord = ch;
+  Lab.highlight(ch.pitches, ch.label);
+  if (play) Lab.play(ch.pitches);
+  draw();
+}
+
+function selectKey(pc, play) {
+  state.key = pc;
+  const { sc, I, IV, V } = chordsFor(pc);
+  const sig = signature(pc);
+  const rel = minorOf(pc);
+  const info = document.getElementById('info');
+  info.innerHTML = `
+    <h2>${pretty(MAJOR[pc])} major</h2>
+    <div class="sub">relative minor: ${rel.name} minor</div>
+    <div class="row"><div class="k">Key signature</div>${staffSvg(pc)}<div class="sigtext">${sig.text} ${sig.list.length ? '— ' + sig.list.map(pretty).join(' ') : ''} ${sig.alt || ''}</div></div>
+    <div class="row"><div class="k">Scale</div><div class="chips">${sc.map((n) => `<span>${n.name}</span>`).join('')}</div></div>
+    <div class="row"><div class="k">Primary chords</div><div class="chips" id="chords"></div></div>
+    <div class="bar" style="margin-top:10px">
+      <button id="play-scale">Play scale</button>
+      <button id="play-cadence">Play I–IV–V–I</button>
+    </div>
+    <div class="row"><div class="k">You're playing</div><div class="held-line" id="held"></div></div>
+    <div class="note">Click a key on the circle to select it. Notes you play show as a blue shape.
+      Try a diminished 7th or an augmented triad on the semitone circle.</div>`;
+  const chordsEl = info.querySelector('#chords');
+  for (const ch of [I, IV, V]) {
+    const s = document.createElement('span');
+    s.className = 'chord';
+    s.textContent = `${ch.label} (${ch.names.join(' ')})`;
+    s.addEventListener('click', () => selectChord(ch));
+    chordsEl.append(s);
+  }
+  info.querySelector('#play-scale').addEventListener('click', () => {
+    const p = T.withOctaves([...sc, sc[0]], sc[0].pc >= 7 ? 3 : 4);
+    Lab.highlight(p, `${pretty(MAJOR[pc])} major scale`);
+    Lab.play(p, { arp: true });
+  });
+  info.querySelector('#play-cadence').addEventListener('click', () => {
+    [I, IV, V, I].forEach((ch, i) => setTimeout(() => selectChord(ch), i * 1000));
+  });
+  renderHeld();
+  if (play) selectChord(I); else { state.chord = I; draw(); }
+}
+
+function renderHeld() {
+  const el = document.getElementById('held');
+  if (!el) return;
+  const names = ['C','C♯/D♭','D','E♭','E','F','F♯/G♭','G','A♭','A','B♭','B'];
+  const pcs = [...new Set(state.held.map((m) => T.mod(m, 12)))];
+  el.textContent = pcs.length ? pcs.map((p) => names[p]).join('  ') : '—';
+}
+
+Lab.onNotes((midis) => { state.held = midis; renderHeld(); draw(); });
+
+document.getElementById('m-fifths').addEventListener('click', () => setMode('fifths'));
+document.getElementById('m-chroma').addEventListener('click', () => setMode('chroma'));
+document.getElementById('show-scale').addEventListener('change', draw);
+document.getElementById('show-minor').addEventListener('change', draw);
+function setMode(m) {
+  state.mode = m;
+  document.getElementById('m-fifths').classList.toggle('on', m === 'fifths');
+  document.getElementById('m-chroma').classList.toggle('on', m === 'chroma');
+  animateTo();
+}
+
+if (Lab.params.mode === 'chroma') { state.mode = 'chroma'; setTargets(); Object.assign(state.angles, state.targets); setMode('chroma'); }
+const startKey = Object.entries(MAJOR).find(([, n]) => n === Lab.params.key);
+selectKey(startKey ? Number(startKey[0]) : 0, false);
+</script>
+</body>
+</html>

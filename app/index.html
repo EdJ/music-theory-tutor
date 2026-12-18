@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Theory Lab</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Theory Lab</h1>
+    <div class="toggles">
+      <span id="midi-status" class="pill">MIDI: connecting…</span>
+      <span id="qwerty-status" class="pill" title="Ableton-style: A S D F G H J K L ; ' = white keys, W E T Y U O P = black keys"></span>
+      <label><input type="checkbox" id="think-first"> Think first</label>
+      <label><input type="checkbox" id="monitor" checked> Play MIDI input</label>
+      <button id="map-toggle" type="button" title="Map MIDI controls to Next / Clear / Undo / Hear it">MIDI map</button>
+      <button id="chat-toggle" type="button">Hide chat</button>
+      <div id="map-panel" class="map-panel" hidden></div>
+    </div>
+  </header>
+
+  <div class="layout" id="layout">
+    <div class="workspace">
+      <section id="keyboard-wrap">
+        <div id="keyboard"></div>
+        <div class="kb-footer">
+          <div id="kb-caption" class="caption"></div>
+          <div id="live-out" class="live"></div>
+        </div>
+      </section>
+
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="stage">Stage</button>
+        <button type="button" role="tab" data-tab="chord" class="active">Chord builder</button>
+        <button type="button" role="tab" data-tab="key">Key explorer</button>
+      </nav>
+
+      <section class="panel" id="tab-stage" role="tabpanel" hidden>
+        <div id="stage"></div>
+      </section>
+
+      <section class="panel" id="tab-chord" role="tabpanel">
+        <div class="controls">
+          <select id="chord-root" aria-label="Root"></select>
+          <select id="chord-quality" aria-label="Quality"></select>
+          <button id="chord-play">Play</button>
+          <button id="chord-arp">Arpeggio</button>
+          <button id="chord-reveal" class="reveal" hidden>Reveal</button>
+        </div>
+        <div id="chord-out"></div>
+      </section>
+
+      <section class="panel" id="tab-key" role="tabpanel" hidden>
+        <div class="controls">
+          <select id="key-tonic" aria-label="Tonic"></select>
+          <select id="key-mode" aria-label="Mode">
+            <option value="major">major</option>
+            <option value="minor">natural minor</option>
+          </select>
+          <button id="key-play">Play scale</button>
+          <button id="key-reveal" class="reveal" hidden>Reveal</button>
+        </div>
+        <div id="key-steps" class="steps"></div>
+        <div id="key-chords"></div>
+      </section>
+    </div>
+
+    <aside class="chat-sidebar">
+      <h2>Chat with Claude <span id="presence" class="presence">connecting…</span></h2>
+      <div id="chat"></div>
+    </aside>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

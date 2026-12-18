@@ -1,0 +1,98 @@
+# Theory Lab
+
+A small static web app for music theory practice. It has no build step and no dependencies.
+
+## Run
+
+```sh
+cd app   # from the repo root
+python3 server.py            # serves the app and the chat API on http://localhost:8000
+```
+
+Plain `python3 -m http.server` still serves the app, but the chat panel won't work with it.
+
+## Chat and blocks
+
+Messages are stored in `$THEORY_LAB_DATA/chat/messages.jsonl` (default `data/` at the repo root). The page polls `GET /api/messages?since=<id>`, and both you and Claude post with `POST /api/messages`. Claude watches the file while a Claude Code session is open.
+
+**Conversation status.** The chat header shows **listening** while Claude's watcher (`../tools/watch.py`, run by Claude Code's Monitor tool) is sending its heartbeat. A bubble at the end of the chat shows where each exchange is up to:
+
+- **Sent:** your message is saved.
+- **Seen:** the watcher has passed it to Claude.
+- **Working:** Claude is on it, with a note and a timer. Claude sets this with `../tools/status.sh thinking "note"`.
+- Claude's reply clears the bubble. A reply posted with `"working": true` is a progress update and leaves the status as it is.
+
+Claude's messages can include `blocks`. Pitches are written with an octave, for example `C#4` or `Eb3`, where C4 is middle C:
+
+| type       | fields                                                                           |
+|------------|----------------------------------------------------------------------------------|
+| `keyboard` | `notes`, `title?`, `caption?`, `root?` (false turns off the root highlight)      |
+| `sequence` | `steps: [{notes, label?, caption?}]`, `title?`, `tempo?` (seconds), `motion?`     |
+| `play`     | `notes`, `label?`, `arp?`                                                        |
+| `reveal`   | `text`, `label?` (a hidden hint)                                                 |
+| `svg`      | `svg`, `height?` (shown in a sandboxed iframe)                                   |
+| `html`     | `html`, `height?` (sandboxed, scripts disabled)                                  |
+
+| `stage`    | `scene?`, `params?`, `title?`, `text?`, `blocks?` (opens on the Stage; it opens automatically when the message arrives live) |
+
+## Controls: MIDI map and shortcuts
+
+The **MIDI map** button in the header assigns controls to four stage actions: **Next**, **Clear**, **Undo last note** and **Hear it**. Press **Learn** next to an action, then press a control. Any CC works (buttons, pads, a sustain pedal, or a touch strip pushed past halfway), and so do transport buttons that send MIDI start, stop or continue. Mappings are saved in the browser's localStorage.
+
+The laptop shortcuts are **Enter** for next, **Esc** for clear, **Backspace** for undo and **Space** for hear it. They work while the Stage tab is open, including when a scene has focus. Scenes receive the actions through `Lab.onAction(fn)`.
+
+## Stage and scenes
+
+The **Stage** tab shows either a written lesson (`text` and `blocks`) or a **scene**. A scene is an HTML file at `scenes/<name>.html`. It fills the space under the keyboard, so design it to fit the window height (100vh) and scale rather than scroll. The scene picker lists every scene file, using its `<title>` as the name.
+
+Scenes run in a sandboxed iframe: scripts are allowed, but they can't reach the app's page or the chat API. They load `lab.js` and talk to the app through `Lab.play`, `Lab.highlight`, `Lab.noteOn`/`noteOff`, `Lab.onNotes` (your held notes, live) and `Lab.params`, plus a few spelling helpers in `Lab.theory`. Key presses are passed back to the app, so the computer-keyboard piano still works while the scene has focus.
+
+**Saving and resuming.** The app remembers what was on the stage last time and reopens it when you load the page. `?scene=<name>` in the URL opens a scene directly. Scenes run in a sandbox and can't use localStorage, so they call `Lab.saveState(obj)` and the app stores the state for them, separately for each scene and task list. When the scene reopens, the saved state is available as `Lab.state`.
+
+**Notation.** `Lab.staff({sharps, flats, notes, sigColor})` returns an SVG treble staff with a key signature and whole notes. Notes can be pitch strings or `{pitch, color, showAcc, label}`. The circle of fifths uses it to show each key's signature and scale.
+
+**Key-signature explainer** (`scenes/key-signatures.html`, params `{mode:'sharps'|'flats'}`) steps through the keys one at a time. The shared tetrachord carries over to the next key, the mismatched step is flagged, and the note that fixes it becomes the new sharp or flat. It asks before it reveals. Next/Enter and Undo/Backspace work in it.
+
+**Exercise scene** (`scenes/exercise.html`): you play in answers to tasks, which come from `params.tasks`. There are two task types: `chord` (pitch classes in any octave or order). You can play a chord together, and it's checked when you let go; if you played too few notes, the next thing you play starts fresh. Or you can enter the notes one at a time and `sequence` (pitch classes in order). A task can also have `listen` (an ear task with a **Hear it** button), `play` (the pitches to sound), and `hint` (shown after the first miss). A wrong chord shows how far each note is above the root. When the set is done, the scene posts a summary to the chat with `Lab.report`, as the author `lab`, and Claude's watcher picks it up.
+
+A scene can load libraries such as three.js from a CDN, using `<script type="importmap">`, when it needs them.
+
+Message text supports `**bold**`, `` `code` ``, `#` headings, and `-` or `1.` lists.
+
+Then open http://localhost:8000 in **Chrome or Edge**. Web MIDI needs a secure context; `localhost` counts as one. Safari doesn't support Web MIDI. The app has to be served over HTTP because ES modules won't load from `file://`.
+
+The first click anywhere starts the audio, because browsers block sound until you interact with the page.
+
+## Panels
+
+- **Chord builder:** choose a root and a quality to see and hear the chord, spelled correctly by letter name (for example, C♯7 = C♯ E♯ G♯ B), with each interval in semitones.
+- **Key explorer:** shows the scale in step-size layout (`C 2 D 2 E 1 F …`) and the seven diatonic 7th chords. Click a row to hear and see a chord.
+- **Live input:** play your MIDI keyboard, your computer keyboard, or click and hold keys on screen.
+  The computer keyboard uses the Ableton Live layout: `A S D F G H J K L ; '` are the white keys
+  (C up to F), `W E T Y U O P` are the black keys, `Z`/`X` shift the octave and `C`/`V` change velocity. It shows the semitones above the bass, the interval names, and the chord it detects (including inversions).
+- **Think first:** hides the answers so you work them out before you check. Sound still plays, so you can use your ear.
+
+## Layout
+
+```
+js/theory.js    spelling-aware notes, intervals, chords, scales, chord detection
+js/audio.js     Web Audio synth (held notes + scheduled playback)
+js/keyboard.js  SVG keyboard (highlights, labels, pointer input)
+js/midi.js      Web MIDI input
+js/qwerty.js    computer keyboard as MIDI (Ableton layout)
+js/chat.js      chat panel + block renderers (the diagram hook)
+js/main.js      UI wiring
+server.py       static server + chat API (stdlib only, binds 127.0.0.1)
+```
+
+## Text-to-speech (Kokoro)
+
+The 🔊 button and the "read replies aloud" option use **Kokoro-82M** (the full-size `kokoro-v1.0.onnx`, run on the CPU), running locally:
+
+```sh
+cd tts && .venv/bin/python tts_server.py   # 127.0.0.1:8001; see the top-level README for setup
+```
+
+The app server passes `POST /api/tts` on to it, and audio is cached in `tts/cache/`. Each new message from Claude is generated ahead of time. If the worker isn't running, the page falls back to the browser's own voice. To change the voice, set `localStorage['tts.voice']`, for example to `bf_emma` (British). The default is `af_heart`. On an older dual-core Intel laptop the full-size model runs at about real time. The int8 model was about 2.5× slower, even with CoreML on the GPU, and the full-size model fails under CoreML. `KOKORO_MODEL=int8` switches back to the int8 model.
+
+**Progression scene** (`scenes/progression.html`): params are `{title, prompt, items:[{label, chords:[{name, notes}]}]}`. Each item has Play, a slower note-by-note playback, and buttons to follow one voice at a time.

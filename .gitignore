@@ -1,0 +1,13 @@
+# personal data: chat log, private scenes, anything under data/
+data/
+chat/
+
+# TTS runtime: models, venv, audio cache
+tts/.venv/
+tts/cache/
+*.onnx
+*.bin
+
+__pycache__/
+*.pyc
+.DS_Store
