@@ -8,6 +8,7 @@
  *   Lab.play(["C4","E4","G4"], { arp: false })   play pitches (spelled, with octave; C4 = middle C). Sound is made
  *                                                inside the scene, so the click that triggers it unlocks audio here.
  *   Lab.highlight(["C4","E4","G4"], "caption")   light up the main keyboard
+ *   Lab.setKey("Bb", "major")                    mark a key's notes on the main keyboard (Lab.setKey(null) clears)
  *   Lab.noteOn(60) / Lab.noteOff(60)             hold/release a MIDI note (shows in the live strip)
  *   Lab.onNotes(fn)                              fn(midis[]) whenever the user's held notes change
  *   Lab.onAction(fn)                             fn('next'|'clear'|'undo'|'hear') from MIDI CC or laptop shortcuts
@@ -196,11 +197,11 @@
   function play(notes, opts = {}) {
     const ctx = audio();
     const t0 = ctx.currentTime + 0.03;
-    const stagger = opts.arp ? 0.3 : 0;
+    const stagger = opts.arp ? 0.3 : 0; // opts.duration: seconds to hold a (non-arpeggiated) chord or note
     notes.forEach((p, i) => {
       const start = t0 + i * stagger;
       const last = i === notes.length - 1;
-      const end = !stagger ? t0 + 1.4 : last ? start + 0.7 : start + stagger * 0.85;
+      const end = !stagger ? t0 + (opts.duration ?? 1.4) : last ? start + 0.7 : start + stagger * 0.85;
       voice(440 * Math.pow(2, (midiOf(p) - 69) / 12), start, end);
     });
   }
@@ -209,6 +210,7 @@
     params,
     play: (notes, opts = {}) => { try { play(notes, opts); } catch (err) { console.warn(err); } },
     highlight: (notes, caption = '') => send({ type: 'highlight', notes, caption }),
+    setKey: (tonic, mode = 'major') => send({ type: 'setKey', tonic, mode }),
     noteOn: (midi) => send({ type: 'noteOn', midi }),
     noteOff: (midi) => send({ type: 'noteOff', midi }),
     state: savedState,

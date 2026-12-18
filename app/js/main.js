@@ -64,6 +64,42 @@ function setFocus(focus) {
   $('#kb-caption').textContent = focus.caption ?? '';
 }
 
+// ---- Key context: the key the conversation is in, marked on the keyboard (set by a `key` chat block) ----
+// Played notes are spelled in that key too (C♯ in D major, not D♭).
+let keyCtx = null; // { name, spell: Map pc -> {letter, acc} }
+function setKeyContext(spec) {
+  const badge = $('#key-badge');
+  let scale = null;
+  if (spec?.tonic) {
+    try {
+      const tonic = String(spec.tonic).replace(/♭/g, 'b').replace(/♯/g, '#');
+      scale = T.buildScale(tonic, spec.mode === 'minor' ? 'minor' : 'major');
+    } catch (err) { console.warn('key block:', err.message); }
+  }
+  if (!scale) {
+    keyCtx = null;
+    kb.setKeyContext(null);
+    badge.hidden = true;
+  } else {
+    const spell = new Map(scale.notes.map((n) => [T.pcOf(n), n]));
+    keyCtx = { name: `${T.noteName(scale.tonic)} ${scale.mode}`, spell };
+    kb.setKeyContext(new Map(scale.notes.map((n, i) => [T.pcOf(n), { label: T.noteName(n), tonic: i === 0 }])));
+    const sharps = scale.notes.filter((n) => n.acc > 0).length, flats = scale.notes.filter((n) => n.acc < 0).length;
+    const sig = sharps ? `${sharps}♯` : flats ? `${flats}♭` : 'no ♯/♭';
+    badge.querySelector('span').innerHTML =
+      `<b>${keyCtx.name}</b> · ${sig} · ${scale.notes.map(T.noteName).join(' ')}`;
+    badge.hidden = false;
+  }
+  renderLive();
+}
+$('#key-badge button').addEventListener('click', () => setKeyContext(null));
+// A note name for midi m, spelled from the current key when the note belongs to it.
+function spellMidi(m) {
+  const n = keyCtx?.spell.get(((m % 12) + 12) % 12);
+  if (!n) return T.midiName(m);
+  return T.noteName(n) + (Math.floor((m - n.acc) / 12) - 1); // B♯3 is the C4 key; C♭4 is the B3 key
+}
+
 // ---- Chord builder ---------------------------------------------------------
 
 function fillSelect(sel, items) {
@@ -204,7 +240,7 @@ function renderLive() {
   const bass = notes[0];
   const chips = notes.map((m) => `
     <span class="chip" title="${m === bass ? 'bass' : T.describeInterval(m - bass)}">
-      ${T.midiName(m)}<small class="num">${m === bass ? 'bass' : `+${m - bass}`}</small></span>`).join('');
+      ${spellMidi(m)}<small class="num">${m === bass ? 'bass' : `+${m - bass}`}</small></span>`).join('');
   const chords = T.detectChords(notes);
   const name = notes.length >= 3
     ? (chords.length ? chords.map((c) => c.name).join(' / ') : '?')
@@ -213,7 +249,11 @@ function renderLive() {
 }
 
 // Scenes on the stage see the held notes too.
-function notifyStage() { stage?.setHeld([...held].sort((a, b) => a - b)); }
+function notifyStage() {
+  const notes = [...held].sort((a, b) => a - b);
+  stage?.setHeld(notes);
+  composer?.setHeld(notes);
+}
 
 initMidi({
   onNoteOn: (m, v) => { if ($('#monitor').checked) synth.noteOn(m, v); press(m); },
@@ -241,8 +281,8 @@ function snapshot() {
   const notes = held.size ? [...held].sort((a, b) => a - b) : lastPlayed;
   const c = currentChord();
   return {
-    held: [...held].sort((a, b) => a - b).map(T.midiName),
-    lastPlayed: lastPlayed.map(T.midiName),
+    held: [...held].sort((a, b) => a - b).map(spellMidi),
+    lastPlayed: lastPlayed.map(spellMidi),
     detected: T.detectChords(notes).map((d) => d.name),
     chordBuilder: c.name,
     key: `${T.prettyName($('#key-tonic').value)} ${$('#key-mode').value}`,
@@ -250,20 +290,20 @@ function snapshot() {
   };
 }
 
-const chatApi = { synth, setFocus, snapshot, setThinkLock, openStage: (spec) => { stage.open(spec); } };
+const chatApi = { synth, setFocus, snapshot, setThinkLock, setKeyContext, clearLastPlayed: () => { lastPlayed = []; }, openStage: (spec) => { if (spec?.scene === 'composer') openComposer(spec); else stage.open(spec); } };
 
 // ---- Stage -----------------------------------------------------------------
 
-var stage = initStage($('#stage'), {
+const stageOptions = {
   synth,
   setFocus,
   press,
   release,
   renderText,
   renderBlock: (b) => renderBlock(b, chatApi),
-  onOpen: () => showTab('stage'),
+  onSetKey: (spec) => setKeyContext(spec),
   onKey: (kind, d) => {
-    if (kind === 'down' && ACTION_KEYS[d.code]) { if (!d.repeat && !d.mod) stage.sendAction(ACTION_KEYS[d.code]); return; }
+    if (kind === 'down' && ACTION_KEYS[d.code]) { if (!d.repeat && !d.mod) activeStage()?.sendAction(ACTION_KEYS[d.code]); return; }
     qwerty.inject(kind, d);
   },
   onReport: (text) => fetch('/api/messages', {
@@ -271,7 +311,41 @@ var stage = initStage($('#stage'), {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ author: 'lab', text }),
   }),
-});
+};
+var stage = initStage($('#stage'), { ...stageOptions, onOpen: () => showTab('stage') });
+
+// The Composer tab: its own stage, always holding the composer scene. Opened on first visit with your saved
+// piece, or by a chat `stage` block for the composer (a starting piece from Claude).
+var composer = initStage($('#composer'), { ...stageOptions, onOpen: () => showTab('composer') });
+let composerOpen = false;
+function openComposer(spec) {
+  composerOpen = true;
+  if (spec) localStorage.setItem('composer.last', JSON.stringify(spec));
+  else { try { spec = JSON.parse(localStorage.getItem('composer.last')); } catch { spec = null; } }
+  composer.open({ ...(spec ?? {}), scene: 'composer' }, { remember: false });
+}
+// whichever stage is in view gets the action keys
+const activeStage = () => (activeTab === 'composer' ? composer : activeTab === 'stage' ? stage : null);
+
+// ---- Glossary tab: glossary/glossary.md in the repo (git-ignored), kept by Claude ----
+let glossaryText = '';
+async function loadGlossary() {
+  try {
+    const r = await fetch('/api/glossary', { cache: 'no-store' });
+    glossaryText = r.ok ? (await r.json()).text : '';
+  } catch { glossaryText = ''; }
+  renderGlossary();
+}
+function renderGlossary() {
+  const q = $('#glossary-filter').value.trim().toLowerCase();
+  let text = glossaryText || '_No glossary yet. Claude adds terms as they come up in lessons._';
+  if (q) {
+    // keep headings, and the list items that mention the filter
+    text = text.split('\n').filter((l) => /^#/.test(l) || (/^\s*[-*] /.test(l) && l.toLowerCase().includes(q))).join('\n');
+  }
+  $('#glossary').innerHTML = renderText(text);
+}
+$('#glossary-filter').addEventListener('input', renderGlossary);
 
 initChat($('#chat'), chatApi);
 
@@ -280,16 +354,16 @@ initChat($('#chat'), chatApi);
 var mapping = initMapping({
   button: $('#map-toggle'),
   panel: $('#map-panel'),
-  onAction: (a) => stage.sendAction(a),
+  onAction: (a) => activeStage()?.sendAction(a),
 });
 window.addEventListener('keydown', (e) => {
   const action = ACTION_KEYS[e.code];
-  if (!action || e.repeat || e.metaKey || e.ctrlKey || e.altKey || activeTab !== 'stage') return;
+  if (!action || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !activeStage()) return;
   const t = e.target;
   if (t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement
       || (t instanceof HTMLInputElement && t.type !== 'checkbox')) return;
   e.preventDefault();
-  stage.sendAction(action);
+  activeStage().sendAction(action);
 });
 
 // ---- Init ------------------------------------------------------------------
@@ -305,7 +379,9 @@ function showTab(tab) {
   const changed = tab !== activeTab;
   activeTab = tab;
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  for (const t of ['stage', 'chord', 'key']) $(`#tab-${t}`).hidden = t !== tab;
+  for (const t of ['stage', 'chord', 'key', 'composer', 'glossary']) $(`#tab-${t}`).hidden = t !== tab;
+  if (tab === 'composer' && !composerOpen) openComposer();
+  if (tab === 'glossary' && changed) loadGlossary();
   if (changed) renderActive(); // the visible tool tab owns the keyboard highlights
 }
 document.querySelectorAll('.tabs [data-tab]').forEach((btn) => {

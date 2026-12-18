@@ -11,3 +11,7 @@ tts/cache/
 __pycache__/
 *.pyc
 .DS_Store
+
+# the learner's glossary grows here (only the README is tracked)
+glossary/*
+!glossary/README.md

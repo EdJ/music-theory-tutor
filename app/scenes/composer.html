@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Composer</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 14px/1.4 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
+  .wrap { height: 100vh; overflow-y: auto; padding: 10px 16px 16px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; }
+  .top h2 { margin: 0 8px 0 0; font-size: 19px; }
+  .top label { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+  select, input[type=number] { font: inherit; color: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+  input[type=number] { width: 52px; }
+  button { font: inherit; font-size: 13.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; color: inherit; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
+  button.on { border-color: var(--accent); background: var(--accent-soft); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.rec.on { border-color: var(--red, #ff5d5d); color: var(--red, #ff5d5d); background: transparent; }
+  .lane-off .cell.cursor, .norec .cell.cursor { border-style: dashed; box-shadow: none; }
+
+  /* the score: one block per bar, a chord row over a melody row */
+  .score { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .bar { border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 6px 6px; }
+  .bar .n { color: var(--faint); font-size: 11px; }
+  .row { display: grid; gap: 3px; margin-top: 3px; }
+  .cell { min-height: 30px; border-radius: 5px; background: var(--panel-2); border: 1px solid transparent; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; cursor: pointer; font: 12px/1.1 var(--mono, monospace); user-select: none; }
+  .cell small { color: var(--muted); font-size: 10px; }
+  .chordrow .cell { min-height: 34px; background: var(--panel-3); }
+  .chordrow .cell b { color: var(--accent); font-size: 13px; }
+  .cell.empty { color: var(--faint); }
+  .cell.tie { color: var(--muted); }
+  .cell.beat { box-shadow: inset 2px 0 0 var(--line-2); }
+  .cell.cursor { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
+  .lane-off .cell.cursor { border-style: dashed; box-shadow: none; }
+  .cell.now { background: var(--accent-soft); border-color: var(--accent-line); }
+
+  /* entry pad */
+  .pad { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .pad .tabs { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+  .pad .hint { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .degrees { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 6px; }
+  .degrees button { padding: 6px 2px; display: flex; flex-direction: column; align-items: center; }
+  .degrees button b { font-size: 15px; }
+  .degrees button small { color: var(--muted); font-size: 11px; }
+  .tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .tools .sp { flex: 1; }
+  .msg { color: var(--muted); font-size: 12px; min-height: 16px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+/* Composer: chords and a melody as scale degrees, written by step input (press a degree, or play a note on the
+ * keyboard: it's written at the cursor and the cursor moves on), played back on a loop.
+ * params (all optional): { tonic: "C", mode: "major"|"minor", bars: 4, step: 1|2 (melody steps per beat), chordStep: "bar"|"half", bpm: 90,
+ *   chords, melody, cursor (a starting piece: see fromParams) }
+ * Record (off at start) decides whether input is written or only heard.
+ * Keys: ⌘Z undo, ⇧⌘Z redo, 1–7 degree, 0 or - rest, . tie, Backspace back, Space play/stop, Enter rest. */
+const T = Lab.theory;
+const P = Lab.params || {};
+const BEATS = 4;
+const TONICS = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'];
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const ACC_ASCII = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: 'x' };
+const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+
+// ---- state ----
+const fresh = () => ({
+  tonic: P.tonic || 'C', mode: P.mode === 'minor' ? 'minor' : 'major', bars: P.bars || 4,
+  step: P.step === 1 ? 1 : 2, chordStep: P.chordStep === 'half' ? 'half' : 'bar', bpm: P.bpm || 90,
+  melody: [], chords: [], lane: 'melody', mCur: 0, cCur: 0, oct: 0,
+});
+let rec = false; // Record off: pressing a degree or playing a note only auditions it (not saved: always starts off)
+// A piece can be given in params: chords as degrees (1–7, "~" tie, "" empty), melody as degrees with "'" for up an
+// octave and "," for down ("5", "3'", "7,"), "~" tie, "-" rest, "" empty; cursor: { melody: step, chords: slot } (0-based).
+function fromParams() {
+  const st = fresh();
+  if (Array.isArray(P.chords)) st.chords = P.chords.map((c) => (c === '~' ? 'tie' : /^[1-7]$/.test(String(c)) ? { d: Number(c) - 1 } : null));
+  if (Array.isArray(P.melody)) {
+    st.melody = P.melody.map((x) => {
+      const m = /^([1-7])([',]?)$/.exec(String(x));
+      if (m) return { d: Number(m[1]) - 1, oct: m[2] === "'" ? 1 : m[2] === ',' ? -1 : 0 };
+      return x === '~' ? 'tie' : null;
+    });
+  }
+  if (P.cursor) { st.mCur = P.cursor.melody ?? 0; st.cCur = P.cursor.chords ?? 0; }
+  return st;
+}
+let S = Object.assign(fromParams(), Lab.state || {});
+const mLen = () => S.bars * BEATS * S.step;                    // melody steps
+const cPerBar = () => (S.chordStep === 'half' ? 2 : 1);
+const cLen = () => S.bars * cPerBar();                           // chord slots
+function fit() {
+  const pad = (a, n) => { a.length = Math.min(a.length, n); while (a.length < n) a.push(null); return a; };
+  pad(S.melody, mLen()); pad(S.chords, cLen());
+  S.mCur = Math.min(S.mCur, mLen() - 1); S.cCur = Math.min(S.cCur, cLen() - 1);
+}
+fit();
+const save = () => Lab.saveState(S);
+
+// ---- undo / redo: a snapshot of the piece before each edit ----
+const EDITED = ['melody', 'chords', 'mCur', 'cCur', 'bars', 'step', 'chordStep'];
+const undoStack = [], redoStack = [];
+const snap = () => JSON.stringify(Object.fromEntries(EDITED.map((k) => [k, S[k]])));
+function record() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; }
+function restore(from, to) {
+  if (!from.length) return;
+  to.push(snap());
+  Object.assign(S, JSON.parse(from.pop()));
+  fit(); save(); render();
+}
+const undo = () => restore(undoStack, redoStack);
+const redo = () => restore(redoStack, undoStack);
+
+// ---- theory: the key, degrees -> spelled pitches ----
+let scale = [];      // [{letter, acc, offset, name}]
+let baseMidi = 60;   // the tonic at octave 4 (or 3 for tonics above F#, so melodies sit around middle C)
+function setKey() {
+  scale = T.scale(S.tonic, S.mode);
+  const t = scale[0];
+  baseMidi = 60 + T.mod(LETTER_PC[t.letter] + t.acc, 12);
+  if (baseMidi > 66) baseMidi -= 12;
+  Lab.setKey(S.tonic, S.mode);
+}
+// degree d (0-6) + octave shift -> { midi, pitch: "Eb4", name: "E♭" }
+function pitchOf(d, oct, base = baseMidi) {
+  const n = scale[d];
+  const midi = base + n.offset + 12 * oct;
+  const octave = Math.floor((midi - n.acc) / 12) - 1;  // the octave follows the letter (B#3 is the C4 key)
+  return { midi, pitch: n.letter + ACC_ASCII[n.acc] + octave, name: n.name, octave };
+}
+function chordOf(d) {
+  const tones = [0, 2, 4].map((k) => pitchOf((d + k) % 7, Math.floor((d + k) / 7), baseMidi - 12));
+  const third = T.mod(tones[1].midi - tones[0].midi, 12), fifth = T.mod(tones[2].midi - tones[0].midi, 12);
+  const q = third === 4 ? '' : fifth === 6 ? '°' : 'm';
+  const numeral = third === 4 ? NUMERALS[d] : NUMERALS[d].toLowerCase() + (q === '°' ? '°' : '');
+  const bass = pitchOf(d, 0, baseMidi - 24);
+  return { name: scale[d].name + q, numeral, notes: [bass.pitch, ...tones.map((t) => t.pitch)] };
+}
+// a midi note -> { d, oct } if it's in the key
+function degreeOfMidi(m) {
+  const rel = m - baseMidi;
+  const d = scale.findIndex((n) => T.mod(n.offset - rel, 12) === 0);
+  if (d < 0) return null;
+  return { d, oct: Math.round((rel - scale[d].offset) / 12) };
+}
+
+// ---- editing (step input: write at the cursor, move on) ----
+let msgText = '';
+function write(value) {
+  record();
+  if (S.lane === 'melody') { S.melody[S.mCur] = value; S.mCur = (S.mCur + 1) % mLen(); }
+  else { S.chords[S.cCur] = value; S.cCur = (S.cCur + 1) % cLen(); }
+  save(); render();
+}
+function back() {
+  record();
+  if (S.lane === 'melody') { S.mCur = (S.mCur - 1 + mLen()) % mLen(); S.melody[S.mCur] = null; }
+  else { S.cCur = (S.cCur - 1 + cLen()) % cLen(); S.chords[S.cCur] = null; }
+  save(); render();
+}
+// sound: whether to play it (a note played on the keyboard has already sounded)
+function enterDegree(d, oct = S.oct, sound = true) {
+  if (S.lane === 'melody') {
+    const p = pitchOf(d, oct);
+    if (sound && (!playing || !rec)) Lab.play([p.pitch], { duration: 0.5 });
+    Lab.highlight([p.pitch], `${d + 1} · ${p.name}`);
+    if (rec) write({ d, oct });
+  } else {
+    const c = chordOf(d);
+    if (!playing || !rec) Lab.play(c.notes, { duration: 0.9 });
+    Lab.highlight(c.notes, `${c.numeral} · ${c.name}`);
+    if (rec) write({ d });
+  }
+}
+const rest = () => { if (rec) write(null); };
+const tie = () => { if (rec) write('tie'); };
+
+// changing the grid keeps what it can: quarter <-> eighth steps, bar <-> half-bar chords
+function regrid(arr, from, to) {
+  if (from === to) return arr;
+  if (to > from) return arr.flatMap((v) => [v, ...Array(to / from - 1).fill(v === null ? null : 'tie')]);
+  return arr.filter((_, i) => i % (from / to) === 0);
+}
+
+// ---- playback ----
+let playing = 0, timer = null, nowM = -1, nowC = -1;
+function stopPlay() { playing = 0; clearTimeout(timer); nowM = nowC = -1; render(); }
+function startPlay() {
+  const my = ++playing;
+  const stepMs = 60000 / S.bpm / S.step;
+  const perChord = (BEATS * S.step) / cPerBar();
+  let i = 0;
+  const tick = () => {
+    if (my !== playing) return;
+    const stepSec = stepMs / 1000;
+    if (i % perChord === 0) {
+      nowC = i / perChord;
+      const c = S.chords[nowC];
+      if (c && c !== 'tie') {
+        let len = 1; while (S.chords[nowC + len] === 'tie' && nowC + len < cLen()) len++;
+        Lab.play(chordOf(c.d).notes, { duration: len * perChord * stepSec * 0.97 });
+      }
+    }
+    nowM = i;
+    const m = S.melody[i];
+    if (m && m !== 'tie') {
+      let len = 1; while (S.melody[i + len] === 'tie' && i + len < mLen()) len++;
+      const p = pitchOf(m.d, m.oct);
+      Lab.play([p.pitch], { duration: len * stepSec * 0.9 });
+      Lab.highlight([p.pitch], `bar ${Math.floor(i / (BEATS * S.step)) + 1}`);
+    }
+    render();
+    i = (i + 1) % mLen();
+    timer = setTimeout(tick, stepMs);
+  };
+  tick();
+}
+
+// ---- send to the chat ----
+function describe() {
+  const perBar = BEATS * S.step;
+  const unit = S.step === 2 ? 'eighth' : 'quarter';
+  const lines = [`**Composer:** ${scale[0].name} ${S.mode}, ${S.bars} bars of 4/4, melody in ${unit}s, ${S.bpm} bpm`, ''];
+  for (let b = 0; b < S.bars; b++) {
+    const ch = S.chords.slice(b * cPerBar(), (b + 1) * cPerBar())
+      .map((c) => (c === 'tie' ? '–' : c ? `${chordOf(c.d).numeral} ${chordOf(c.d).name}` : '·')).join(' / ');
+    const mel = [];
+    for (let s = b * perBar; s < (b + 1) * perBar; s++) {
+      const v = S.melody[s];
+      if (v === 'tie') continue;
+      let len = 1; while (S.melody[s + len] === 'tie' && s + len < mLen()) len++;
+      const what = v ? pitchOf(v.d, v.oct).pitch.replace('b', '♭').replace('#', '♯') : 'rest';
+      mel.push(len > 1 ? `${what}(${len})` : what);
+    }
+    lines.push(`- Bar ${b + 1}: **${ch}** | ${mel.join(' ')}`);
+  }
+  lines.push('', `_(numbers in brackets = length in ${unit}s)_`);
+  return lines.join('\n');
+}
+
+// ---- view ----
+function cellHtml(lane, i, v, isCursor, isNow, beatStart) {
+  let body, cls = '';
+  if (v === 'tie') { body = '—'; cls = 'tie'; }
+  else if (!v) { body = lane === 'melody' ? '·' : '+'; cls = 'empty'; }
+  else if (lane === 'melody') { const p = pitchOf(v.d, v.oct); body = `${p.name}<small>${v.d + 1}${v.oct > 0 ? '↑' : v.oct < 0 ? '↓' : ''}</small>`; }
+  else { const c = chordOf(v.d); body = `<b>${c.numeral}</b><small>${c.name}</small>`; }
+  return `<div class="cell ${cls}${isCursor ? ' cursor' : ''}${isNow ? ' now' : ''}${beatStart ? ' beat' : ''}" data-lane="${lane}" data-i="${i}">${body}</div>`;
+}
+function render() {
+  const app = document.getElementById('app');
+  const perBar = BEATS * S.step;
+  const bars = [];
+  for (let b = 0; b < S.bars; b++) {
+    const chords = [];
+    for (let k = 0; k < cPerBar(); k++) {
+      const i = b * cPerBar() + k;
+      chords.push(cellHtml('chord', i, S.chords[i], S.cCur === i, nowC === i, false));
+    }
+    const mel = [];
+    for (let k = 0; k < perBar; k++) {
+      const i = b * perBar + k;
+      mel.push(cellHtml('melody', i, S.melody[i], S.mCur === i, nowM === i, k > 0 && k % S.step === 0));
+    }
+    bars.push(`<div class="bar"><span class="n">${b + 1}</span>
+      <div class="row chordrow ${S.lane === 'chord' ? '' : 'lane-off'}" style="grid-template-columns: repeat(${cPerBar()}, 1fr)">${chords.join('')}</div>
+      <div class="row ${S.lane === 'melody' ? '' : 'lane-off'}" style="grid-template-columns: repeat(${perBar}, 1fr)">${mel.join('')}</div></div>`);
+  }
+  const degButtons = scale.map((n, d) => {
+    if (S.lane === 'melody') return `<button data-deg="${d}"><b>${d + 1}</b><small>${n.name}</small></button>`;
+    const c = chordOf(d);
+    return `<button data-deg="${d}"><b>${c.numeral}</b><small>${c.name}</small></button>`;
+  }).join('');
+  const melodyTools = S.lane === 'melody'
+    ? `<span class="hint">octave</span>${[-1, 0, 1].map((o) => `<button data-oct="${o}" class="${S.oct === o ? 'on' : ''}">${o < 0 ? '↓' : o > 0 ? '↑' : 'mid'}</button>`).join('')}`
+    : '';
+  app.innerHTML = `
+    <div class="top"><h2>Composer</h2>
+      <label>Key <select id="tonic">${TONICS.map((t) => `<option value="${t}" ${t === S.tonic ? 'selected' : ''}>${T.pretty(T.parse(t))}</option>`).join('')}</select>
+        <select id="mode"><option value="major" ${S.mode === 'major' ? 'selected' : ''}>major</option><option value="minor" ${S.mode === 'minor' ? 'selected' : ''}>minor</option></select></label>
+      <label>Bars <input type="number" id="bars" min="1" max="8" value="${S.bars}"></label>
+      <label>Melody steps <select id="step"><option value="1" ${S.step === 1 ? 'selected' : ''}>quarters</option><option value="2" ${S.step === 2 ? 'selected' : ''}>eighths</option></select></label>
+      <label>Chords per <select id="cstep"><option value="bar" ${S.chordStep === 'bar' ? 'selected' : ''}>bar</option><option value="half" ${S.chordStep === 'half' ? 'selected' : ''}>half bar</option></select></label>
+      <label>Tempo <input type="number" id="bpm" min="40" max="200" value="${S.bpm}"></label>
+      <button id="rec" class="${rec ? 'rec on' : 'rec'}" title="Record: off, pressing a degree or playing a note just lets you hear it; on, it's written at the cursor">${rec ? '● Recording' : '○ Record'}</button>
+      <button id="play" class="primary">${playing ? '■ Stop' : '▶ Play'}</button>
+      <button id="send">Send to Claude</button>
+    </div>
+    <div class="score ${rec ? '' : 'norec'}">${bars.join('')}</div>
+    <div class="pad">
+      <div class="tabs">
+        <button data-lane="melody" class="${S.lane === 'melody' ? 'on' : ''}">Melody</button>
+        <button data-lane="chord" class="${S.lane === 'chord' ? 'on' : ''}">Chords</button>
+        <span class="hint">${rec
+          ? `Recording: press a ${S.lane === 'melody' ? 'degree or play a note' : 'chord or play its root'} and it's written at the cursor, which moves on. Click a cell to move the cursor.`
+          : 'Record is off: press or play anything to try it out. Turn on ○ Record to write.'}</span>
+      </div>
+      <div class="degrees">${degButtons}</div>
+      <div class="tools">${melodyTools}<span class="sp"></span>
+        <button id="rest" ${rec ? '' : 'disabled'}>Rest</button><button id="tie" ${rec ? '' : 'disabled'}>Tie —</button><button id="back">⌫ Back</button><button id="undo" ${undoStack.length ? '' : 'disabled'} title="Undo (⌘Z)">↶ Undo</button><button id="redo" ${redoStack.length ? '' : 'disabled'} title="Redo (⇧⌘Z)">↷ Redo</button><button id="clear">Clear ${S.lane === 'melody' ? 'melody' : 'chords'}</button>
+      </div>
+      <div class="msg">${msgText}</div>
+    </div>`;
+  wire();
+}
+function wire() {
+  const $ = (s) => document.querySelector(s);
+  const onChange = (id, fn) => { $(id).onchange = (e) => { if (id !== '#bpm' && id !== '#tonic' && id !== '#mode') record(); fn(e.target.value); fit(); setKey(); save(); render(); }; };
+  onChange('#tonic', (v) => { S.tonic = v; });
+  onChange('#mode', (v) => { S.mode = v; });
+  onChange('#bars', (v) => { S.bars = Math.max(1, Math.min(8, Number(v) || 4)); });
+  onChange('#step', (v) => { const to = Number(v); S.melody = regrid(S.melody, S.step, to); S.mCur = Math.floor((S.mCur * to) / S.step); S.step = to; });
+  onChange('#cstep', (v) => { const f = cPerBar(); S.chordStep = v; const t = cPerBar(); S.chords = regrid(S.chords, f, t); S.cCur = Math.floor((S.cCur * t) / f); });
+  onChange('#bpm', (v) => { S.bpm = Math.max(40, Math.min(200, Number(v) || 90)); });
+  $('#play').onclick = () => (playing ? stopPlay() : startPlay());
+  $('#rec').onclick = () => { rec = !rec; render(); };
+  $('#send').onclick = () => { Lab.report(describe()); msgText = 'Sent to the chat.'; render(); };
+  document.querySelectorAll('.cell').forEach((c) => {
+    c.onclick = () => {
+      S.lane = c.dataset.lane;
+      if (S.lane === 'melody') S.mCur = Number(c.dataset.i); else S.cCur = Number(c.dataset.i);
+      save(); render();
+    };
+  });
+  document.querySelectorAll('[data-lane]:not(.cell)').forEach((b) => { b.onclick = () => { S.lane = b.dataset.lane; save(); render(); }; });
+  document.querySelectorAll('[data-deg]').forEach((b) => { b.onclick = () => enterDegree(Number(b.dataset.deg)); });
+  document.querySelectorAll('[data-oct]').forEach((b) => { b.onclick = () => { S.oct = Number(b.dataset.oct); save(); render(); }; });
+  $('#rest').onclick = rest;
+  $('#tie').onclick = tie;
+  $('#back').onclick = back;
+  $('#undo').onclick = undo;
+  $('#redo').onclick = redo;
+  $('#clear').onclick = () => {
+    record();
+    if (S.lane === 'melody') { S.melody = []; S.mCur = 0; } else { S.chords = []; S.cCur = 0; }
+    fit(); save(); render();
+  };
+}
+
+// ---- input: the keyboard (MIDI / laptop / clicks on the main keyboard), shortcut keys, action keys ----
+let lastHeld = new Set();
+Lab.onNotes((held) => {
+  const now = new Set(held);
+  const added = held.filter((m) => !lastHeld.has(m));
+  lastHeld = now;
+  if (!added.length) return;
+  const m = Math.min(...added);
+  const hit = degreeOfMidi(m);
+  if (!hit) { msgText = `That note isn't in ${scale[0].name} ${S.mode}.`; render(); return; }
+  msgText = '';
+  enterDegree(hit.d, Math.max(-1, Math.min(1, hit.oct)), false);
+});
+window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { (e.shiftKey ? redo : undo)(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyY') { redo(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = /^Digit([1-7])$/.exec(e.code);
+  if (n) { enterDegree(Number(n[1]) - 1); e.stopImmediatePropagation(); return; }
+  if (e.code === 'Digit0' || e.code === 'Minus') { rest(); e.stopImmediatePropagation(); }
+  else if (e.code === 'Period') { tie(); e.stopImmediatePropagation(); }
+}, true);
+Lab.onAction((a) => {
+  if (a === 'undo') back();
+  else if (a === 'next') rest();
+  else if (a === 'hear') (playing ? stopPlay() : startPlay());
+});
+
+setKey();
+render();
+</script>
+</body>
+</html>

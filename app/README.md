@@ -34,6 +34,7 @@ Claude's messages can include `blocks`. Pitches are written with an octave, for 
 | `html`     | `html`, `height?` (sandboxed, scripts disabled)                                  |
 
 | `stage`    | `scene?`, `params?`, `title?`, `text?`, `blocks?` (opens on the Stage; it opens automatically when the message arrives live) |
+| `key`      | `tonic` ("Bb"), `mode?` ("major"/"minor"), or `off: true`: marks that key's notes on the main keyboard (the badge under it names the key, its ♯/♭ count and notes) and spells played notes in it. The latest one in the log wins |
 
 ## Controls: MIDI map and shortcuts
 
@@ -70,6 +71,9 @@ The first click anywhere starts the audio, because browsers block sound until yo
 - **Live input:** play your MIDI keyboard, your computer keyboard, or click and hold keys on screen.
   The computer keyboard uses the Ableton Live layout: `A S D F G H J K L ; '` are the white keys
   (C up to F), `W E T Y U O P` are the black keys, `Z`/`X` shift the octave and `C`/`V` change velocity. It shows the semitones above the bass, the interval names, and the chord it detects (including inversions).
+- **Key marking:** when a question is set in a key, Claude sends a `key` block and the keyboard marks the key's notes. Scenes can do the same with `Lab.setKey(tonic, mode)`.
+- **Tabs:** Stage (scenes and lessons from chat), Chord builder, Key explorer, **Composer** (always holds the composer; a chat `stage` block for `composer` opens here, and the tab reopens the last piece) and **Glossary** (`glossary/glossary.md`, with a filter).
+- **Composer** (`composer` scene): chords (I–vii) and a melody as scale degrees, by step input: press a degree or play a note and it's written at the cursor, which moves on. Loops with a playhead; **Send to Claude** posts it to the chat. **Melody player** (`melody` scene) plays a given melody over chord symbols.
 - **Think first:** when Claude asks a question the tools could answer, its message carries a `think` block. The Chord builder and Key explorer then hide those answers, and a pill in the header says so, until you reply in the chat or click Reveal. Sound still plays, so you can use your ear.
 
 ## Layout

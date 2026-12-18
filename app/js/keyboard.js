@@ -23,6 +23,7 @@ export class Keyboard {
     this.fit = fit;
     this.container = container;
     this.hl = new Map();       // current highlights, re-applied after a re-render
+    this.keyCtx = null;        // pitch class -> { label, tonic }: the key under discussion, marked in every octave
     this.down = new Set();     // currently pressed keys
     this.onDown = onDown;
     this.onUp = onUp;
@@ -115,10 +116,14 @@ export class Keyboard {
   _apply() {
     for (const [m, { g, label }] of this.keys) {
       const h = this.hl.get(m);
+      const kc = this.keyCtx?.get(((m % 12) + 12) % 12);
       g.classList.toggle('hl', !!h);
       g.classList.toggle('root', !!h?.root);
       g.classList.toggle('down', this.down.has(m));
-      label.textContent = h?.label ?? '';
+      g.classList.toggle('inkey', !!kc);
+      g.classList.toggle('tonic', !!kc?.tonic);
+      label.textContent = h?.label ?? kc?.label ?? '';
+      label.classList.toggle('kc', !h && !!kc);
     }
   }
 
@@ -127,6 +132,12 @@ export class Keyboard {
     const m = this.active;
     this.active = null;
     this.onUp(m);
+  }
+
+  // The key under discussion (map: pitch class -> { label, tonic }), or null to clear. Sits beneath highlights.
+  setKeyContext(map = null) {
+    this.keyCtx = map;
+    this._apply();
   }
 
   // map: midi -> { label, root }

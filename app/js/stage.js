@@ -21,7 +21,7 @@ function hash(str) {
 const stateKey = (scene, params) => `sceneState:${scene}:${hash(JSON.stringify(params ?? {}))}`;
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
-export function initStage(root, { synth, setFocus, press, release, renderBlock, renderText, onOpen, onKey, onReport }) {
+export function initStage(root, { synth, setFocus, press, release, renderBlock, renderText, onOpen, onKey, onReport, onSetKey }) {
   root.innerHTML = `
     <div class="stage-bar">
       <select class="stage-picker" aria-label="Scene"><option value="">Open a scene…</option></select>
@@ -72,6 +72,9 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
         }
         case 'key':
           onKey?.(d.kind, d);
+          break;
+        case 'setKey': // mark a key on the main keyboard (tonic "Bb", mode "major"|"minor"), or clear with no tonic
+          onSetKey?.(d.tonic ? { tonic: String(d.tonic), mode: d.mode === 'minor' ? 'minor' : 'major' } : null);
           break;
         default:
       }

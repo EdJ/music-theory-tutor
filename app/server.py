@@ -92,6 +92,8 @@ def public_status():
 
 
 SCENES_DIR = os.path.join(APP_DIR, "scenes")
+GLOSSARY = os.path.abspath(os.path.expanduser(os.environ.get("THEORY_LAB_GLOSSARY")
+                                           or os.path.join(os.path.dirname(APP_DIR), "glossary", "glossary.md")))
 _private = os.environ.get("THEORY_LAB_SCENES")
 PRIVATE_SCENES_DIR = os.path.abspath(os.path.expanduser(_private)) if _private else None
 SCENE_FILE_RE = re.compile(r"/scenes/([a-z0-9-]+\.html)")
@@ -160,6 +162,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(503, {"error": "tts worker not running"})
         if url.path == "/api/scenes":
             return self._json(200, {"scenes": list_scenes()})
+        if url.path == "/api/glossary":  # glossary/glossary.md in the repo (git-ignored), kept by the tutor
+            path = GLOSSARY
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return self._json(200, {"text": f.read()})
+            except FileNotFoundError:
+                return self._json(200, {"text": ""})
         if url.path == "/api/messages":
             try:
                 since = int(parse_qs(url.query).get("since", ["0"])[0])

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Melody player</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
+  .wrap { height: 100vh; overflow-y: auto; padding: 12px 18px; }
+  h2 { margin: 0 0 4px; font-size: 20px; }
+  .prompt { margin: 0 0 12px; max-width: 760px; }
+  .tune { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  .tune h3 { margin: 0 0 8px; font-size: 16px; }
+  .bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .bar { border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; }
+  .bar .n { color: var(--faint); font-size: 11px; }
+  .bar .chord { font-weight: 700; color: var(--accent); }
+  .bar .chord small { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 4px; }
+  .notes { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; font-family: var(--mono, monospace); }
+  .note { padding: 1px 5px; border-radius: 5px; background: var(--panel-2); border: 1px solid transparent; }
+  .note.long { background: var(--panel-3); }
+  .note.rest { color: var(--faint); }
+  .note.on { border-color: var(--accent); background: var(--accent-soft); }
+  .bar.on { border-color: var(--accent-line); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .row label { color: var(--muted); font-size: 13px; margin-left: 8px; }
+  button { font: inherit; font-size: 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
+  button.playing { outline: 2px solid var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+/* A melody over chords, played back in time.
+ * params: { title, prompt, bpm (default 90), beats (per bar, default 4),
+ *           tunes: [{ label, bars: [{ chord: "D7", chordNotes?: ["D3","F#3","A3","C4"], melody: ["F#4","G4:2","-"] }] }] }
+ *   (or a single tune as { bars: [...] } at the top level)
+ * Melody items: pitch with octave ("F#4", "Bb3"), optional ":beats" (default 1), "-" for a rest ("-:2").
+ * chordNotes is optional: chord symbols (C, Cm, C7, Cmaj7, Cm7, Cdim, Cø7, Csus4, C/E) are voiced automatically. */
+const T = Lab.theory;
+const P = Lab.params;
+const DEFAULT = {
+  title: 'Melody player',
+  prompt: 'A short question-and-answer pair in C: the first phrase pauses on V, the second closes on I.',
+  tunes: [{ label: 'Question → answer', bars: [
+    { chord: 'C', melody: ['E4', 'D4', 'C4', 'E4'] }, { chord: 'G', melody: ['D4:2', 'B3:2'] },
+    { chord: 'C', melody: ['E4', 'D4', 'C4', 'E4'] }, { chord: 'G7', melody: ['D4', 'B3', 'D4', 'F4'] },
+    { chord: 'C', melody: ['E4:4'] },
+  ] }],
+};
+const ex = P.tunes || P.bars ? P : DEFAULT;
+const tunes = ex.tunes || [{ label: ex.label, bars: ex.bars }];
+let bpm = ex.bpm || 90;
+const beats = ex.beats || 4;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const LET = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const ACC = { '': 0, '#': 1, '♯': 1, b: -1, '♭': -1, x: 2, bb: -2 };
+const ACC_OUT = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: 'x' };
+// quality: [semitones, letter steps] (letter steps spell each tone: a 3rd is two letters up, and so on)
+const QUAL = [
+  [/^(maj7|M7|Δ7?)$/, [0, 4, 7, 11], [0, 2, 4, 6]], [/^(m7|min7|-7)$/, [0, 3, 7, 10], [0, 2, 4, 6]],
+  [/^(ø7?|m7b5)$/, [0, 3, 6, 10], [0, 2, 4, 6]], [/^(°7|dim7)$/, [0, 3, 6, 9], [0, 2, 4, 6]],
+  [/^7$/, [0, 4, 7, 10], [0, 2, 4, 6]], [/^(m|min|-)$/, [0, 3, 7], [0, 2, 4]], [/^(°|dim)$/, [0, 3, 6], [0, 2, 4]],
+  [/^(\+|aug)$/, [0, 4, 8], [0, 2, 4]], [/^sus4$/, [0, 5, 7], [0, 3, 4]], [/^sus2$/, [0, 2, 7], [0, 1, 4]],
+  [/^(maj)?$/, [0, 4, 7], [0, 2, 4]],
+];
+// a spelled tone {letter, acc} at a given octave -> "Eb3" (octave counts from the letter, as in notation)
+const at = (n, oct) => n.letter + ACC_OUT[n.acc] + oct;
+const midiOfName = (n, oct) => (oct + 1) * 12 + PC[n.letter] + n.acc;
+// "D7" -> the bass root in octave 2, the chord tones in a close voicing in octave 3, spelled correctly
+function voiceChord(sym) {
+  const m = /^([A-G])(bb|b|#|x|♭|♯)?([^/]*)(?:\/([A-G])(bb|b|#|♭|♯)?)?$/.exec(String(sym).trim());
+  if (!m) return [];
+  const q = QUAL.find(([re]) => re.test(m[3]));
+  if (!q) return [];
+  const root = { letter: m[1], acc: ACC[m[2] || ''] };
+  const tones = q[1].map((semi, i) => {
+    const letter = LET[(LET.indexOf(root.letter) + q[2][i]) % 7];
+    let acc = (((PC[root.letter] + root.acc + semi - PC[letter]) % 12) + 12) % 12;
+    if (acc > 6) acc -= 12;
+    return { letter, acc };
+  });
+  const bass = m[4] ? { letter: m[4], acc: ACC[m[5] || ''] } : root;
+  const upper = tones.map((n) => ({ n, midi: midiOfName(n, 3) })).sort((a, b) => a.midi - b.midi);
+  return [at(bass, 2), ...upper.map(({ n }) => at(n, 3))];
+}
+const parseItem = (s) => {
+  const [p, d] = String(s).split(':');
+  return { pitch: p.trim() === '-' ? null : p.trim(), beats: Number(d) || 1 };
+};
+const pretty = (p) => { const m = /^([A-G](?:bb|b|#|x)?)(-?\d)$/.exec(p); return m ? T.pretty(T.parse(m[1])) : p; };
+
+let playing = 0; // bumps to cancel
+async function playTune(tune, { melody = true, chords = true } = {}, btn) {
+  const my = ++playing;
+  const app = document.getElementById('app');
+  btn?.classList.add('playing');
+  const beat = 60 / bpm;
+  for (let b = 0; b < tune.bars.length && my === playing; b++) {
+    const bar = tune.bars[b];
+    const barEl = app.querySelector(`[data-tune="${tunes.indexOf(tune)}"][data-bar="${b}"]`);
+    barEl?.classList.add('on');
+    const chordNotes = bar.chordNotes || voiceChord(bar.chord);
+    if (chords && chordNotes.length) Lab.play(chordNotes, { duration: beat * beats * 0.95 });
+    const items = (bar.melody || []).map(parseItem);
+    if (!melody || !items.length) {
+      if (chords) Lab.highlight(chordNotes, bar.chord);
+      await sleep(beat * beats * 1000);
+    } else {
+      for (let i = 0; i < items.length && my === playing; i++) {
+        const it = items[i];
+        const el = barEl?.querySelectorAll('.note')[i];
+        el?.classList.add('on');
+        if (it.pitch) {
+          Lab.play([it.pitch], { duration: beat * it.beats * 0.9 });
+          Lab.highlight([it.pitch], `bar ${b + 1}${bar.chord ? ` · ${bar.chord}` : ''}`);
+        }
+        await sleep(beat * it.beats * 1000);
+        el?.classList.remove('on');
+      }
+    }
+    barEl?.classList.remove('on');
+  }
+  btn?.classList.remove('playing');
+}
+
+function render() {
+  const app = document.getElementById('app');
+  app.innerHTML = `<h2>${ex.title || 'Melody'}</h2>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}`;
+  tunes.forEach((tune, ti) => {
+    const d = document.createElement('div');
+    d.className = 'tune';
+    const bars = tune.bars.map((bar, b) => {
+      const ch = bar.chordNotes || voiceChord(bar.chord);
+      const notes = (bar.melody || []).map(parseItem).map((it) =>
+        `<span class="note${it.pitch ? '' : ' rest'}${it.beats > 1 ? ' long' : ''}">${it.pitch ? pretty(it.pitch) : '𝄽'}${it.beats !== 1 ? `<sub>${it.beats}</sub>` : ''}</span>`).join('');
+      return `<div class="bar" data-tune="${ti}" data-bar="${b}"><span class="n">${b + 1}</span>
+        <div class="chord">${bar.chord || ''}${ch.length ? `<small>${ch.map(pretty).join(' ')}</small>` : ''}</div>
+        <div class="notes">${notes}</div></div>`;
+    }).join('');
+    d.innerHTML = `${tune.label ? `<h3>${tune.label}</h3>` : ''}<div class="bars">${bars}</div>
+      <div class="row"><button class="primary" data-a="both">▶ Play</button><button data-a="melody">▶ Melody only</button>
+      <button data-a="chords">▶ Chords only</button><button data-a="stop">■ Stop</button>
+      <label>Tempo <input type="range" min="50" max="140" value="${bpm}" class="tempo"> <span class="bpm">${bpm}</span></label></div>`;
+    d.querySelectorAll('button').forEach((btn) => {
+      btn.onclick = () => {
+        const a = btn.dataset.a;
+        if (a === 'stop') { playing++; document.querySelectorAll('.playing').forEach((x) => x.classList.remove('playing')); return; }
+        playTune(tune, { melody: a !== 'chords', chords: a !== 'melody' }, btn);
+      };
+    });
+    const tempo = d.querySelector('.tempo');
+    tempo.oninput = () => { bpm = Number(tempo.value); document.querySelectorAll('.bpm').forEach((x) => { x.textContent = bpm; }); };
+    app.append(d);
+  });
+}
+render();
+</script>
+</body>
+</html>

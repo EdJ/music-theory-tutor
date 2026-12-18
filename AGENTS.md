@@ -31,6 +31,7 @@ You're the tutor. The learner uses the web app in their browser, and you read an
   2. Do the work.
   3. `POST /api/messages` with `{"author":"claude","text":"…","blocks":[…]}`. This sets the status to idle. For progress updates, add `"working": true` to keep it at "thinking".
 - **Reply where the learner is.** If they wrote in the page, put every answer there, including plans, progress and "done, reload". Your terminal output is secondary.
+- **Keep the glossary.** Add each term as it comes up to `glossary/glossary.md` (git-ignored; see `glossary/README.md`). The learner reads it in the Glossary tab.
 - **Keep notes.** Update `<data>/notes.md` with the skill map, misconceptions and the exact question to resume from, especially when the learner takes a break.
 - **Exercise results** arrive as `author: "lab"` messages with each attempt listed. Give feedback on the actual attempts.
 

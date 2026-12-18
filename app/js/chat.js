@@ -109,6 +109,11 @@ function sandboxed(markup, height = 260) {
 }
 
 const BLOCKS = {
+  key(b) {
+    // Applied in add(); here just a quiet note in the message.
+    const name = b.off ? 'Keyboard: key marking off' : `Keyboard: showing ${String(b.tonic).replace(/b$/, '♭').replace(/#$/, '♯')} ${b.mode === 'minor' ? 'minor' : 'major'}`;
+    return el('div', 'block-note hint', esc(name));
+  },
   keyboard(b, api) {
     const ps = pitches(b.notes);
     const div = el('div', 'block');
@@ -242,6 +247,15 @@ export function initChat(root, api) {
   root.innerHTML = `
     <div class="chat-log"></div>
     <form class="chat-form">
+      <div class="note-pad" title="Quick note entry: click to insert at the cursor">
+        ${['C', 'D', 'E', 'F', 'G', 'A', 'B'].map((n) => `<button type="button" data-ins="${n}">${n}</button>`).join('')}
+        <span class="sep"></span>
+        ${[['♯', 'sharp'], ['♭', 'flat'], ['♮', 'natural'], ['𝄪', 'double sharp'], ['𝄫', 'double flat']]
+          .map(([c, t]) => `<button type="button" class="acc" data-ins="${c}" title="${t}">${c}</button>`).join('')}
+        <span class="sep"></span>
+        ${[['→', 'arrow'], ['°', 'diminished'], ['ø', 'half-diminished']]
+          .map(([c, t]) => `<button type="button" class="acc" data-ins="${c}" title="${t}">${c}</button>`).join('')}
+      </div>
       <textarea rows="2" placeholder="Message Claude…  (Enter to send, Shift+Enter for a new line)"></textarea>
       <div class="chat-actions">
         <label><input type="checkbox" class="attach" checked> include what I'm playing / viewing</label>
@@ -254,6 +268,16 @@ export function initChat(root, api) {
   const form = root.querySelector('form');
   const input = root.querySelector('textarea');
   const status = (s) => { root.querySelector('.chat-status').textContent = s; };
+
+  // Note pad: insert at the cursor without taking focus from the message box.
+  const pad = root.querySelector('.note-pad');
+  pad.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  pad.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-ins]');
+    if (!b) return;
+    input.focus();
+    input.setRangeText(b.dataset.ins, input.selectionStart, input.selectionEnd, 'end');
+  });
   let last = 0;
   let unseen = 0;
   let loaded = false; // false while the first poll replays history
@@ -343,6 +367,8 @@ export function initChat(root, api) {
     }
     // Think-first lock: derived from the log, so it survives reloads. A `think` block turns it on (or off),
     // and any reply from the learner lifts it.
+    const keyBlock = m.author === 'claude' && (m.blocks ?? []).filter((b) => b?.type === 'key').pop();
+    if (keyBlock) api.setKeyContext?.(keyBlock.off ? null : keyBlock);
     const think = m.author === 'claude' && (m.blocks ?? []).filter((b) => b?.type === 'think').pop();
     if (think) api.setThinkLock?.(!think.off, think);
     else if (m.author === 'you') api.setThinkLock?.(false);
@@ -387,6 +413,7 @@ export function initChat(root, api) {
       });
       if (!r.ok) throw new Error(r.status);
       input.value = '';
+      api.clearLastPlayed?.(); // each message reports only what was played since the previous one
       poll();
     } catch {
       status('Send failed: is server.py running?');

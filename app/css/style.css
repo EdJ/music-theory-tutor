@@ -195,6 +195,12 @@ h2 { margin: 0 0 10px; font-size: 14px; }
 .key.white rect { fill: var(--key-white); }
 .key.black rect { fill: var(--key-black); stroke: #000; }
 .key.white:hover rect { fill: #eceef0; }
+.key.white.inkey rect { fill: #f3e3d6; }
+.key.black.inkey rect { fill: #5a3a24; }
+.key.white.inkey.tonic rect { fill: #f2c7a6; }
+.key.black.inkey.tonic rect { fill: #8a4d22; }
+.key text.kc { font-weight: 500; fill: #7a5a44; }
+.key.black text.kc { fill: #f3d9c4; }
 .key.white.hl rect { fill: var(--hl); }
 .key.black.hl rect { fill: var(--hl-black); }
 .key.root rect { fill: var(--root) !important; }
@@ -216,6 +222,10 @@ h2 { margin: 0 0 10px; font-size: 14px; }
 }
 .live { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; overflow: hidden; }
 .live > * { flex: none; }
+.key-badge { flex: none; font: 12px var(--mono); color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft);
+  border-radius: 999px; padding: 2px 4px 2px 10px; display: inline-flex; align-items: center; gap: 4px; }
+.key-badge button { border: none; background: none; color: var(--muted); padding: 0 4px; cursor: pointer; font-size: 13px; line-height: 1; }
+.key-badge button:hover { color: var(--ink); }
 .kb-footer .caption { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-name { font: 700 22px/1.1 var(--mono); color: var(--accent); text-shadow: 0 0 18px rgba(255, 138, 61, .25); }
 .live-idle { color: var(--faint); font: 12px var(--mono); }
@@ -332,6 +342,14 @@ tr.active td { background: var(--accent-soft); }
 .motion { font: 10.5px/1.5 var(--mono); color: var(--muted); text-align: center; }
 .motion .num { color: var(--accent); font-weight: 600; }
 .chat-form { flex: none; border-top: 1px solid var(--line); padding-top: 10px; }
+.note-pad { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-bottom: 6px; }
+.note-pad button {
+  min-width: 26px; height: 24px; padding: 0 6px; font-size: 13px; line-height: 1;
+  background: var(--panel-2, transparent); border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+}
+.note-pad button:hover { border-color: var(--accent); }
+.note-pad button.acc { font-size: 15px; }
+.note-pad .sep { width: 8px; }
 .chat-form textarea {
   width: 100%;
   padding: 9px 11px;
@@ -366,7 +384,13 @@ tr.active td { background: var(--accent-soft); }
 @keyframes dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 
 /* ---- Stage ---------------------------------------------------------------------- */
-#tab-stage { padding: 10px 12px 12px; display: flex; flex-direction: column; overflow: hidden; }
+#tab-stage, #tab-composer { padding: 10px 12px 12px; display: flex; flex-direction: column; overflow: hidden; }
+#composer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#composer .stage-bar { display: none; } /* the Composer tab always shows the composer */
+#tab-glossary { padding: 10px 14px 14px; overflow-y: auto; }
+.glossary-bar { margin-bottom: 8px; }
+.glossary-bar input { width: min(320px, 100%); padding: 5px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--bg); }
+#glossary li { margin: 3px 0; }
 #stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .stage-body { flex: 1; min-height: 0; overflow-y: auto; }
 .stage-bar { flex: none; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }

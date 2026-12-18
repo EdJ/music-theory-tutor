@@ -25,6 +25,7 @@
       <section id="keyboard-wrap">
         <div id="keyboard"></div>
         <div class="kb-footer">
+          <span id="key-badge" class="key-badge" hidden title="The key we're working in: its notes are marked on the keyboard"><span></span><button type="button" aria-label="Clear">×</button></span>
           <div id="kb-caption" class="caption"></div>
           <div id="live-out" class="live"></div>
         </div>
@@ -34,10 +35,21 @@
         <button type="button" role="tab" data-tab="stage">Stage</button>
         <button type="button" role="tab" data-tab="chord" class="active">Chord builder</button>
         <button type="button" role="tab" data-tab="key">Key explorer</button>
+        <button type="button" role="tab" data-tab="composer">Composer</button>
+        <button type="button" role="tab" data-tab="glossary">Glossary</button>
       </nav>
 
       <section class="panel" id="tab-stage" role="tabpanel" hidden>
         <div id="stage"></div>
+      </section>
+
+      <section class="panel" id="tab-composer" role="tabpanel" hidden>
+        <div id="composer"></div>
+      </section>
+
+      <section class="panel" id="tab-glossary" role="tabpanel" hidden>
+        <div class="glossary-bar"><input type="search" id="glossary-filter" placeholder="Filter terms…" aria-label="Filter terms"></div>
+        <div id="glossary" class="stage-doc"></div>
       </section>
 
       <section class="panel" id="tab-chord" role="tabpanel">

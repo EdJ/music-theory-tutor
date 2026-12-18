@@ -39,7 +39,30 @@ _so.log_severity_level = 3
 _session = ort.InferenceSession(os.path.join(MODEL_DIR, MODEL), _so, providers=["CPUExecutionProvider"])
 kokoro = Kokoro.from_session(_session, os.path.join(MODEL_DIR, "voices-v1.0.bin"))
 VOICES = sorted(kokoro.get_voices())
-lock = threading.Lock()  # one synthesis at a time: it already uses every core
+
+
+class FifoLock:
+    """One synthesis at a time (it already uses every core), granted in arrival order. A plain Lock wakes waiters
+    in any order, so a message's chunks, requested together, could render out of sequence."""
+
+    def __init__(self):
+        self._cv = threading.Condition()
+        self._next = 0    # next ticket to hand out
+        self._serving = 0  # ticket allowed to run
+
+    def __enter__(self):
+        with self._cv:
+            ticket = self._next
+            self._next += 1
+            self._cv.wait_for(lambda: self._serving == ticket)
+
+    def __exit__(self, *exc):
+        with self._cv:
+            self._serving += 1
+            self._cv.notify_all()
+
+
+lock = FifoLock()
 
 
 def synth(text, voice, speed):
@@ -49,6 +72,9 @@ def synth(text, voice, speed):
         with open(path, "rb") as f:
             return f.read(), True
     with lock:
+        if os.path.exists(path):  # rendered while we waited (playback and prefetch ask for the same chunks)
+            with open(path, "rb") as f:
+                return f.read(), True
         t0 = time.time()
         samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
         buf = io.BytesIO()
