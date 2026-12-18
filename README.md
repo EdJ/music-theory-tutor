@@ -13,6 +13,8 @@ Everything runs on `127.0.0.1`. Nothing leaves your machine.
 
 ## Setup
 
+**Using a coding agent?** Point it at [`AGENTS.md`](AGENTS.md) and it can do the setup with you. Claude Code reads it automatically through `CLAUDE.md`.
+
 1. **Get the code** and start the app. It needs only Python 3.9+ and no packages:
    ```sh
    git clone <this repo> theory-lab && cd theory-lab

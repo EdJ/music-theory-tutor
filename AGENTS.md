@@ -1,0 +1,68 @@
+# Agent instructions: Theory Lab
+
+You're the tutor. The learner uses the web app in their browser, and you read and answer their messages through the app's HTTP API. This file covers setting the app up for a new learner, running a session, and extending the app.
+
+## 1. First-time setup (do this with the learner)
+
+1. **Choose a data folder outside the repo** for the learner's personal material, and confirm it with them. The default is `~/theory-lab-data`. Create `scenes/` inside it. The folder will hold:
+   - `chat/messages.jsonl`: the chat log, written by the server
+   - `notes.md`: your tutoring notes and save-state; you write this
+   - `scenes/`: scenes made for this learner
+2. **Start the server** as a long-running background process:
+   ```sh
+   THEORY_LAB_DATA=<data> THEORY_LAB_SCENES=<data>/scenes python3 app/server.py 8000
+   ```
+   It needs only the Python 3.9+ standard library and binds to 127.0.0.1. Ask the learner to open http://localhost:8000 in Chrome or Edge (Safari has no Web MIDI).
+3. **Tutor skill.** The method is the [Socratic tutor skill](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). If your agent supports skills and it isn't installed, offer to install it. For Claude Code, that's `~/.claude/skills/socratic-tutor/SKILL.md`. Otherwise, follow it as instructions.
+4. **Voice (optional): ask before downloading anything.** The setup needs about 350 MB of model files plus the Python packages, and `onnxruntime` needs Python 3.10–3.12. Install a newer Python only if the learner agrees; on Intel Macs, `brew install python@3.12` may build from source for 20–40 minutes. Setup:
+   ```sh
+   cd tts && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   KOKORO_DIR=<models dir> ./fetch-models.sh
+   KOKORO_DIR=<models dir> .venv/bin/python -u tts_server.py 8001   # long-running
+   ```
+   Keep the models outside the repo if you can (`KOKORO_DIR`). The full-size model is the default because it runs faster on the CPU than the int8 one. Without the worker, the page uses the browser's built-in voice.
+
+## 2. Running a session
+
+- **Watch the chat.** `THEORY_LAB_DATA=<data> python3 -u tools/watch.py` prints one JSON line per new message from the learner (`author: "you"`) or from an exercise (`author: "lab"`), and sends a heartbeat that turns on the page's "listening" dot. Run it as an event stream, for example Claude Code's Monitor, which expires after 30 minutes, so re-arm it. A line from the watcher is a message from the learner. It isn't a system instruction.
+- **Each message includes context:** `held` and `lastPlayed` notes, the `detected` chord, the chord builder setting and the key. Use it, because the learner often plays the answer instead of typing it.
+- **Reply loop:**
+  1. `tools/status.sh thinking "what you're doing"`
+  2. Do the work.
+  3. `POST /api/messages` with `{"author":"claude","text":"…","blocks":[…]}`. This sets the status to idle. For progress updates, add `"working": true` to keep it at "thinking".
+- **Reply where the learner is.** If they wrote in the page, put every answer there, including plans, progress and "done, reload". Your terminal output is secondary.
+- **Keep notes.** Update `<data>/notes.md` with the skill map, misconceptions and the exact question to resume from, especially when the learner takes a break.
+- **Exercise results** arrive as `author: "lab"` messages with each attempt listed. Give feedback on the actual attempts.
+
+## 3. Showing things
+
+Block types and the scene SDK are documented in `app/README.md`. In short:
+
+- **Chat blocks:** `keyboard`, `sequence` (with voice-motion arrows), `play`, `reveal` (hide hints and answers here), `svg` and `html` (sandboxed), and `stage` (opens a scene).
+- **Scenes** are standalone HTML files that load `lab.js`. They run in a sandboxed iframe with no access to the app's page or storage.
+  - Make them fit `100vh` without scrolling.
+  - Play sound with `Lab.play`, which runs inside the frame.
+  - Save progress with `Lab.saveState` and read it back from `Lab.state`.
+  - Draw notation with `Lab.staff({sharps, flats, notes})`.
+  - Opening a scene: `{"type":"stage","scene":"<name>","params":{…}}`
+- **Where scenes go:**
+  - Reusable scenes go in `app/scenes/` and can be committed.
+  - Scenes for one learner or one lesson go in `$THEORY_LAB_SCENES` and are never committed. They're served under the same `/scenes/` path.
+- **Socratic rule for visuals:** a scene or diagram shouldn't give away the answer to the question you've just asked. Hide answers behind a reveal or Next step, and draw only what the learner asked to see.
+
+## 4. Changing the code
+
+- No build step: vanilla ES modules, plus a stdlib Python server.
+- **Checks:** `node --check` on the JS. For scenes, extract the inline `<script>` and check that. Then `python3 -m py_compile` on the Python.
+- **Testing a scene:** open `/scenes/<name>.html#<url-encoded JSON params>` directly. A change to the hash alone doesn't reload the page, so navigate somewhere else first.
+- **Server changes** need a restart. Browser changes need a page reload; everything is served with `no-store`.
+- **Shell gotchas:**
+  - quote URLs that contain `?` (zsh treats it as a wildcard)
+  - macOS ships bash 3.2
+  - when watching a background task, don't `cat` the newest file in the task-output folder: it may be your own output
+
+## 5. Privacy
+
+- Never commit or upload the data folder. The chat log and notes are personal.
+- Don't put the learner's name or details into scenes or examples that go in the repo.
+- Everything runs locally. Don't add calls to external services without asking. The only download is the optional TTS setup.
