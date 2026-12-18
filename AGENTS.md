@@ -30,6 +30,7 @@ You're the tutor. The learner uses the web app in their browser, and you read an
   1. `tools/status.sh thinking "what you're doing"`
   2. Do the work.
   3. `POST /api/messages` with `{"author":"claude","text":"…","blocks":[…]}`. This sets the status to idle. For progress updates, add `"working": true` to keep it at "thinking".
+- **Never put answers in your terminal output.** The learner can often see your terminal as well as the page. While tutoring, keep terminal text to a bare status line ("Replied in the Lab chat."): no expected answers, hints, or notes on what you're steering toward. Assessment belongs in `<data>/notes.md`.
 - **Reply where the learner is.** If they wrote in the page, put every answer there, including plans, progress and "done, reload". Your terminal output is secondary.
 - **Keep the glossary.** Add each term as it comes up to `glossary/glossary.md` (git-ignored; see `glossary/README.md`). The learner reads it in the Glossary tab.
 - **Keep notes.** Update `<data>/notes.md` with the skill map, misconceptions and the exact question to resume from, especially when the learner takes a break.
