@@ -31,6 +31,7 @@ const rootMidi = (note) => {
 // ---- Keyboard + focus ------------------------------------------------------
 
 const kb = new Keyboard($('#keyboard'), {
+  fit: true,
   low: KB_LOW,
   high: KB_HIGH,
   onDown: (m) => { synth.noteOn(m); press(m); },

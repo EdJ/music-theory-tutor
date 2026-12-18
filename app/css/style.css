@@ -190,6 +190,7 @@ h2 { margin: 0 0 10px; font-size: 14px; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
 }
 .kb { width: 100%; max-height: 112px; display: block; user-select: none; touch-action: none; }
+.kb.kb-fit { height: 112px; max-height: none; }
 .key rect { stroke: var(--key-white-edge); stroke-width: .8; cursor: pointer; transition: fill .08s; }
 .key.white rect { fill: var(--key-white); }
 .key.black rect { fill: var(--key-black); stroke: #000; }
