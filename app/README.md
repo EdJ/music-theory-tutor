@@ -70,7 +70,7 @@ The first click anywhere starts the audio, because browsers block sound until yo
 - **Live input:** play your MIDI keyboard, your computer keyboard, or click and hold keys on screen.
   The computer keyboard uses the Ableton Live layout: `A S D F G H J K L ; '` are the white keys
   (C up to F), `W E T Y U O P` are the black keys, `Z`/`X` shift the octave and `C`/`V` change velocity. It shows the semitones above the bass, the interval names, and the chord it detects (including inversions).
-- **Think first:** hides the answers so you work them out before you check. Sound still plays, so you can use your ear.
+- **Think first:** when Claude asks a question the tools could answer, its message carries a `think` block. The Chord builder and Key explorer then hide those answers, and a pill in the header says so, until you reply in the chat or click Reveal. Sound still plays, so you can use your ear.
 
 ## Layout
 

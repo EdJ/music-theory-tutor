@@ -20,7 +20,22 @@ const state = {
   focus: null, // { midis, labels, caption, hidden }
   activeKeyRow: null,
 };
-const thinkFirst = () => $('#think-first').checked;
+// "Think first": the tutor hides answers in the tools while you work on its question
+// (a `think` block in a chat message). It lifts when you reply, or per tool when you click Reveal.
+let thinkLock = { on: false, tools: ['chord', 'key'] };
+const thinkFirst = (tool) => thinkLock.on && thinkLock.tools.includes(tool);
+function setThinkLock(on, { tools } = {}) {
+  const next = { on: !!on, tools: Array.isArray(tools) && tools.length ? tools : ['chord', 'key'] };
+  if (next.on === thinkLock.on && next.tools.join() === thinkLock.tools.join()) return;
+  thinkLock = next;
+  state.chordRevealed = false;
+  state.keyRevealed = false;
+  const pill = $('#think-pill');
+  pill.hidden = !thinkLock.on;
+  renderKey();
+  renderChord();
+  renderActive();
+}
 
 // Place a root near middle C so chords fit on the keyboard.
 const rootMidi = (note) => {
@@ -65,7 +80,7 @@ function currentChord() {
 
 function renderChord() {
   const c = currentChord();
-  const hide = thinkFirst() && !state.chordRevealed;
+  const hide = thinkFirst('chord') && !state.chordRevealed;
   $('#chord-reveal').hidden = !hide;
   const rows = c.notes.map((n) => `
     <tr><td>${hide ? '<span class="hidden-ans">?</span>' : T.noteName(n.note)}</td>
@@ -104,7 +119,7 @@ function currentKey() {
 
 function renderKey() {
   const { scale, base, chords } = currentKey();
-  const hide = thinkFirst() && !state.keyRevealed;
+  const hide = thinkFirst('key') && !state.keyRevealed;
   $('#key-reveal').hidden = !hide;
 
   // Step-size layout: C 2 D 2 E 1 F ...
@@ -231,11 +246,11 @@ function snapshot() {
     detected: T.detectChords(notes).map((d) => d.name),
     chordBuilder: c.name,
     key: `${T.prettyName($('#key-tonic').value)} ${$('#key-mode').value}`,
-    thinkFirst: thinkFirst(),
+    answersHidden: thinkLock.on,
   };
 }
 
-const chatApi = { synth, setFocus, snapshot, openStage: (spec) => { stage.open(spec); } };
+const chatApi = { synth, setFocus, snapshot, setThinkLock, openStage: (spec) => { stage.open(spec); } };
 
 // ---- Stage -----------------------------------------------------------------
 
@@ -305,13 +320,6 @@ const setChatVisible = (visible) => {
 $('#chat-toggle').addEventListener('click', () => setChatVisible($('#layout').classList.contains('chat-hidden')));
 setChatVisible(localStorage.getItem('chatVisible') !== '0');
 
-$('#think-first').addEventListener('change', () => {
-  state.chordRevealed = false;
-  state.keyRevealed = false;
-  renderKey();
-  renderChord();
-  renderActive();
-});
 
 renderKey();
 renderChord();

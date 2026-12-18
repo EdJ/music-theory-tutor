@@ -404,3 +404,4 @@ tr.active td { background: var(--accent-soft); }
   .stage-frame { height: 70vh; }
   .chat-sidebar { height: 80vh; border-left: none; border-top: 1px solid var(--line); }
 }
+.think-note { font: 11px var(--mono); color: var(--accent); opacity: .85; }

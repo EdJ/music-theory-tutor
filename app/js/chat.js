@@ -13,6 +13,8 @@
 //   { type: "svg", svg: "<svg…>", height? }                              custom diagram (sandboxed)
 //   { type: "html", html: "…", height? }                                 custom HTML (sandboxed, no JS)
 //   { type: "stage", scene?, params?, title?, text?, blocks? }          open on the Stage (auto when live)
+//   { type: "think", tools?: ["chord","key"], off?: bool }              hide answers in the tools until the
+//                                                                        learner replies (off: lift it now)
 import { Keyboard } from './keyboard.js';
 import * as T from './theory.js';
 import { speak, stop, ttsAvailable, prefetch } from './speech.js';
@@ -203,6 +205,12 @@ const BLOCKS = {
     return div;
   },
 
+  // Think first: hides answers in the Chord builder / Key explorer until the learner replies.
+  think(b) {
+    return el('div', 'block think-note', b.off ? '🔓 Answers unlocked in the tools.'
+      : '🔒 Answers are hidden in the tools until you reply.');
+  },
+
   html(b) {
     const div = el('div', 'block');
     div.append(sandboxed(b.html, b.height));
@@ -333,6 +341,11 @@ export function initChat(root, api) {
     if (stageBlock) {
       try { api.openStage(stageBlock); } catch (err) { console.warn(err); }
     }
+    // Think-first lock: derived from the log, so it survives reloads. A `think` block turns it on (or off),
+    // and any reply from the learner lifts it.
+    const think = m.author === 'claude' && (m.blocks ?? []).filter((b) => b?.type === 'think').pop();
+    if (think) api.setThinkLock?.(!think.off, think);
+    else if (m.author === 'you') api.setThinkLock?.(false);
     if (m.context) msg.append(el('div', 'msg-context', esc(describeContext(m.context))));
     log.insertBefore(msg, bubble);
     if (nearBottom || m.author === 'you') log.scrollTop = log.scrollHeight;

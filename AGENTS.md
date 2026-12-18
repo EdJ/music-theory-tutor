@@ -39,6 +39,7 @@ You're the tutor. The learner uses the web app in their browser, and you read an
 Block types and the scene SDK are documented in `app/README.md`. In short:
 
 - **Chat blocks:** `keyboard`, `sequence` (with voice-motion arrows), `play`, `reveal` (hide hints and answers here), `svg` and `html` (sandboxed), and `stage` (opens a scene).
+- **Think first:** when you ask something the Chord builder or Key explorer would answer ("spell C♯7", "which chords are in E♭?"), add `{"type":"think"}` to that message. The tools hide those answers until the learner replies. Use `tools: ["chord"]` or `["key"]` to lock only one, and `{"type":"think","off":true}` to lift it early. The learner can still click Reveal in a tool.
 - **Scenes** are standalone HTML files that load `lab.js`. They run in a sandboxed iframe with no access to the app's page or storage.
   - Make them fit `100vh` without scrolling.
   - Link `theme.css` first in `<head>` and use its CSS variables (`--panel`, `--ink`, `--muted`, `--accent`, `--blue`, `--green`, …), not literal colours. The app uses a dark theme, and scenes have to match it.
