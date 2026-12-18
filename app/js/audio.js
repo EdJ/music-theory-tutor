@@ -19,27 +19,41 @@ export class Synth {
     return this.ctx;
   }
 
+  // Dry "plain keys" voice: a triangle for the body plus a sawtooth through a low-pass filter for
+  // brightness. The filter starts open and settles (brighter attack, rounder tail), and the level
+  // decays gently while held, so it doesn't drone like an organ. No effects, no detune.
   _voice(midi, start, velocity) {
     const ctx = this.ctx;
     const f = midiToFreq(midi);
+    const v = Math.max(0.05, Math.min(1, velocity));
     const gain = ctx.createGain();
+    const decay = Math.min(1.2, Math.max(0.35, 0.9 - (midi - 60) * 0.012)); // higher notes fade sooner
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(0.6 * velocity, start + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.25 * velocity, start + 0.5);
-    const o1 = ctx.createOscillator();
-    o1.type = 'triangle';
-    o1.frequency.value = f;
-    const o2 = ctx.createOscillator();
-    o2.type = 'sine';
-    o2.frequency.value = f * 2;
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.12;
-    o1.connect(gain);
-    o2.connect(g2).connect(gain);
+    gain.gain.linearRampToValueAtTime(0.5 * v, start + 0.005);
+    gain.gain.setTargetAtTime(0.16 * v, start + 0.005, decay);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 0.5;
+    const open = Math.min(9000, f * 6 + 2200 * v);
+    filter.frequency.setValueAtTime(open, start);
+    filter.frequency.setTargetAtTime(Math.max(900, f * 2.5), start + 0.01, 0.35);
+
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.value = f;
+    const edge = ctx.createOscillator();
+    edge.type = 'sawtooth';
+    edge.frequency.value = f;
+    const edgeGain = ctx.createGain();
+    edgeGain.gain.value = 0.3;
+
+    body.connect(gain);
+    edge.connect(edgeGain).connect(filter).connect(gain);
     gain.connect(this.master);
-    o1.start(start);
-    o2.start(start);
-    return { gain, oscs: [o1, o2] };
+    body.start(start);
+    edge.start(start);
+    return { gain, oscs: [body, edge] };
   }
 
   // live=true: release now from the current level; otherwise schedule a release at `at`.

@@ -160,25 +160,36 @@
     if (!m) throw new Error(`bad pitch ${p}`);
     return (Number(m[3]) + 1) * 12 + LETTER_PC[m[1]] + ACC[m[2]];
   };
+  // Same dry voice as the app (js/audio.js): triangle body + filtered sawtooth for brightness,
+  // gently decaying. No effects.
   function voice(freq, start, end, vel = 0.7) {
+    const midi = 69 + 12 * Math.log2(freq / 440);
+    const v = Math.max(0.05, Math.min(1, vel));
     const g = actx.createGain();
+    const decay = Math.min(1.2, Math.max(0.35, 0.9 - (midi - 60) * 0.012));
     g.gain.setValueAtTime(0, start);
-    g.gain.linearRampToValueAtTime(0.6 * vel, start + 0.01);
-    g.gain.setTargetAtTime(0.25 * vel, start + 0.01, 0.2); // decay
+    g.gain.linearRampToValueAtTime(0.5 * v, start + 0.005);
+    g.gain.setTargetAtTime(0.16 * v, start + 0.005, decay);
     g.gain.setTargetAtTime(0.0001, end, 0.04);              // release
-    const o1 = actx.createOscillator();
-    o1.type = 'triangle';
-    o1.frequency.value = freq;
-    const o2 = actx.createOscillator();
-    o2.type = 'sine';
-    o2.frequency.value = freq * 2;
-    const g2 = actx.createGain();
-    g2.gain.value = 0.12;
-    o1.connect(g);
-    o2.connect(g2).connect(g);
+    const filter = actx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 0.5;
+    filter.frequency.setValueAtTime(Math.min(9000, freq * 6 + 2200 * v), start);
+    filter.frequency.setTargetAtTime(Math.max(900, freq * 2.5), start + 0.01, 0.35);
+    const body = actx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.value = freq;
+    const edge = actx.createOscillator();
+    edge.type = 'sawtooth';
+    edge.frequency.value = freq;
+    const eg = actx.createGain();
+    eg.gain.value = 0.3;
+    body.connect(g);
+    edge.connect(eg).connect(filter).connect(g);
     g.connect(master);
-    for (const o of [o1, o2]) { o.start(start); o.stop(end + 0.4); }
+    for (const o of [body, edge]) { o.start(start); o.stop(end + 0.4); }
   }
+
   function play(notes, opts = {}) {
     const ctx = audio();
     const t0 = ctx.currentTime + 0.03;
