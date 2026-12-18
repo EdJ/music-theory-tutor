@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Progression listener</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  body { margin: 0; overflow: hidden; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
   .wrap { height: 100vh; overflow-y: auto; padding: 12px 18px; }
   h2 { margin: 0 0 4px; font-size: 20px; }
   .prompt { color: var(--ink); margin: 0 0 14px; max-width: 760px; }
@@ -15,14 +15,14 @@
   .item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .item h3 { margin: 0 0 8px; font-size: 17px; }
   .chords { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-  .chord { padding: 4px 10px; border-radius: 8px; background: var(--soft); border: 1px solid #e6b88f; font-weight: 600; }
+  .chord { padding: 4px 10px; border-radius: 8px; background: var(--soft); border: 1px solid var(--accent-line); font-weight: 600; }
   .chord small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
   .arrow { color: var(--muted); }
   .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; align-items: center; }
   .row .k { color: var(--muted); font-size: 12px; margin-right: 4px; }
-  button { font: inherit; font-size: 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button { font: inherit; font-size: 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
   button.playing { outline: 2px solid var(--accent); }
 </style>
 </head>

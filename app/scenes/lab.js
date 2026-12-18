@@ -1,6 +1,7 @@
 /* Theory Lab scene SDK. Load with <script src="lab.js"></script> from a scene in /scenes.
  *
  * The stage frame fills the space under the keyboard: design scenes to fit 100vh (scale, don't scroll).
+ * Look: link theme.css first in <head> and use its CSS variables (--panel, --ink, --accent, ...), not literal colours.
  * Scenes run in a sandboxed iframe (scripts allowed, no same-origin access), so they talk to the
  * app only through these calls:
  *
@@ -108,12 +109,12 @@
     const H = BOT + 30 + (hasLabels ? 14 : 0);
     const y = (st) => BOT - st * (G / 2);
     const out = [];
-    for (let l = 0; l < 5; l++) out.push(`<line x1="0" x2="${width}" y1="${TOP + l * G}" y2="${TOP + l * G}" stroke="#666" stroke-width="1"/>`);
+    for (let l = 0; l < 5; l++) out.push(`<line x1="0" x2="${width}" y1="${TOP + l * G}" y2="${TOP + l * G}" stroke="currentColor" stroke-opacity=".45" stroke-width="1"/>`);
     // clef: ink from ~1.7 spaces above the staff to ~1.5 below
     const ck = ink('𝄞', CLEF_FONT);
     const clefSize = (7.2 * G) / (ck.a + ck.d);
-    out.push(`<text x="2" y="${(TOP - 1.7 * G + ck.a * clefSize).toFixed(1)}" font-size="${clefSize.toFixed(1)}" font-family="${CLEF_FONT.replace(/"/g, '')}">𝄞</text>`);
-    const acc = (a, x, yy, color = '#1d1d1f') => {
+    out.push(`<text x="2" y="${(TOP - 1.7 * G + ck.a * clefSize).toFixed(1)}" font-size="${clefSize.toFixed(1)}" fill="currentColor" font-family="${CLEF_FONT.replace(/"/g, '')}">𝄞</text>`);
+    const acc = (a, x, yy, color = 'currentColor') => {
       const size = a < 0 ? 22 : 20;
       const ch = ACC_CH[a];
       const k = ink(ch, ACC_FONT);
@@ -131,14 +132,14 @@
     list.forEach((n, i) => {
       const { step, acc: a } = stepOf(n.pitch);
       const nx = start + i * dx, ny = y(step);
-      const col = n.color || '#1d1d1f';
-      for (let s = -2; s >= step; s -= 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="#666"/>`);
-      for (let s = 10; s <= step; s += 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="#666"/>`);
+      const col = n.color || 'currentColor';
+      for (let s = -2; s >= step; s -= 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="currentColor" stroke-opacity=".45"/>`);
+      for (let s = 10; s <= step; s += 2) out.push(`<line x1="${nx - 10}" x2="${nx + 10}" y1="${y(s)}" y2="${y(s)}" stroke="currentColor" stroke-opacity=".45"/>`);
       if (n.showAcc) out.push(acc(a, nx - 15, ny, col));
       out.push(`<ellipse cx="${nx}" cy="${ny}" rx="6.5" ry="4.6" fill="none" stroke="${col}" stroke-width="2.2" transform="rotate(-20 ${nx} ${ny})"/>`);
-      if (n.label != null) out.push(`<text x="${nx}" y="${H - 4}" font-size="11" text-anchor="middle" fill="${n.color || '#6b6b70'}" font-family="${ACC_FONT}">${escXml(n.label)}</text>`);
+      if (n.label != null) out.push(`<text x="${nx}" y="${H - 4}" font-size="11" text-anchor="middle" fill="${n.color || 'currentColor'}" fill-opacity="${n.color ? 1 : 0.6}" font-family="${ACC_FONT}">${escXml(n.label)}</text>`);
     });
-    return `<svg class="staff" viewBox="0 0 ${width} ${H}" role="img" aria-label="Staff">${out.join('')}</svg>`;
+    return `<svg class="staff" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Staff">${out.join('')}</svg>`;
   }
 
   // ---- local synth: same timbre as the app's, but owned by this frame ----

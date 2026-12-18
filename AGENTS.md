@@ -41,6 +41,7 @@ Block types and the scene SDK are documented in `app/README.md`. In short:
 - **Chat blocks:** `keyboard`, `sequence` (with voice-motion arrows), `play`, `reveal` (hide hints and answers here), `svg` and `html` (sandboxed), and `stage` (opens a scene).
 - **Scenes** are standalone HTML files that load `lab.js`. They run in a sandboxed iframe with no access to the app's page or storage.
   - Make them fit `100vh` without scrolling.
+  - Link `theme.css` first in `<head>` and use its CSS variables (`--panel`, `--ink`, `--muted`, `--accent`, `--blue`, `--green`, …), not literal colours. The app uses a dark theme, and scenes have to match it.
   - Play sound with `Lab.play`, which runs inside the frame.
   - Save progress with `Lab.saveState` and read it back from `Lab.state`.
   - Draw notation with `Lab.staff({sharps, flats, notes})`.

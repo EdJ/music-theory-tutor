@@ -204,13 +204,19 @@ initMidi({
   onNoteOff: (m) => { synth.noteOff(m); release(m); },
   onControl: (cc, value, ch) => mapping?.handleCC(cc, value, ch),
   onTransport: (rt) => mapping?.handleTransport(rt),
-  onStatus: (s) => { $('#midi-status').textContent = s; },
+  onStatus: (s) => {
+    const el = $('#midi-status');
+    el.textContent = s.replace(/\s*\(.*\)\s*$/, ''); // keep the pill short; full text on hover
+    el.title = s;
+    el.dataset.state = /denied|not supported|unsupported|unavailable|error|failed/i.test(s) ? 'err'
+      : /connecting|no (midi )?(inputs|devices)|none/i.test(s) ? 'idle' : 'ok';
+  },
 });
 
 const qwerty = initQwerty({
   onNoteOn: (m, v) => { synth.noteOn(m, v); press(m); },
   onNoteOff: (m) => { synth.noteOff(m); release(m); },
-  onStatus: (s) => { $('#qwerty-status').textContent = s; },
+  onStatus: (s) => { const el = $('#qwerty-status'); el.textContent = s; el.dataset.state = 'on'; },
 });
 
 // ---- Chat ------------------------------------------------------------------

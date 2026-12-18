@@ -17,11 +17,11 @@
   Checking is about theory, not technique: chords are entered one note at a time in any octave/order
   (pitch classes only); sequences compare pitch classes in order, any octave.
 -->
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; --good:#2f9e57; --bad:#b42318; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; font: 15px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  body { margin: 0; overflow: hidden; font: 15px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
   .wrap { height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 14px 18px; overflow-y: auto; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .head h2 { margin: 0; font-size: 20px; flex: 1; }
@@ -30,23 +30,23 @@
   .steps span { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center;
                 font-size: 12px; color: var(--muted); cursor: pointer; }
   .steps span.cur { border-color: var(--ink); color: var(--ink); font-weight: 700; }
-  .steps span.ok { background: var(--good); border-color: var(--good); color: #fff; }
-  .steps span.shown { background: #f1e3d6; border-color: #e6b88f; color: var(--accent); }
+  .steps span.ok { background: var(--good); border-color: var(--good); color: var(--on-color); }
+  .steps span.shown { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
   .task { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
   .task .num { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
   .task .prompt { font-size: 22px; font-weight: 650; margin: 2px 0 4px; }
   .task .how { color: var(--muted); font-size: 13px; }
   .hint { margin-top: 8px; padding: 6px 10px; background: var(--soft); border-radius: 8px; font-size: 14px; }
   .controls { display: flex; gap: 8px; flex-wrap: wrap; }
-  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary { background: var(--accent); color: var(--on-color); border-color: var(--accent); font-weight: 650; }
   .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; min-height: 46px; align-items: center; }
   .chip { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 10px; border-radius: 8px;
-          border: 1px solid #c8dcf2; background: #eef4fb; font-weight: 600; line-height: 1.25; }
+          border: 1px solid var(--blue-line); background: var(--blue-soft); font-weight: 600; line-height: 1.25; }
   .chip small { font-weight: 400; color: var(--muted); font-size: 11px; }
-  .chip.answer { border-color: #e6b88f; background: var(--soft); }
+  .chip.answer { border-color: var(--accent-line); background: var(--soft); }
   .empty { color: var(--muted); font-size: 14px; }
   .verdict { font-weight: 600; min-height: 1.5em; }
   .verdict.ok { color: var(--good); }

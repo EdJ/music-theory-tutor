@@ -45,7 +45,7 @@ The laptop shortcuts are **Enter** for next, **Esc** for clear, **Backspace** fo
 
 The **Stage** tab shows either a written lesson (`text` and `blocks`) or a **scene**. A scene is an HTML file at `scenes/<name>.html`. It fills the space under the keyboard, so design it to fit the window height (100vh) and scale rather than scroll. The scene picker lists every scene file, using its `<title>` as the name.
 
-Scenes run in a sandboxed iframe: scripts are allowed, but they can't reach the app's page or the chat API. They load `lab.js` and talk to the app through `Lab.play`, `Lab.highlight`, `Lab.noteOn`/`noteOff`, `Lab.onNotes` (your held notes, live) and `Lab.params`, plus a few spelling helpers in `Lab.theory`. Key presses are passed back to the app, so the computer-keyboard piano still works while the scene has focus.
+Scenes link `scenes/theme.css`, which has the same dark palette as the app, and should style themselves with its variables. Scenes run in a sandboxed iframe: scripts are allowed, but they can't reach the app's page or the chat API. They load `lab.js` and talk to the app through `Lab.play`, `Lab.highlight`, `Lab.noteOn`/`noteOff`, `Lab.onNotes` (your held notes, live) and `Lab.params`, plus a few spelling helpers in `Lab.theory`. Key presses are passed back to the app, so the computer-keyboard piano still works while the scene has focus.
 
 **Saving and resuming.** The app remembers what was on the stage last time and reopens it when you load the page. `?scene=<name>` in the URL opens a scene directly. Scenes run in a sandbox and can't use localStorage, so they call `Lab.saveState(obj)` and the app stores the state for them, separately for each scene and task list. When the scene reopens, the saved state is available as `Lab.state`.
 

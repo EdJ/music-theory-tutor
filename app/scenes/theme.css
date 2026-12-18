@@ -1,0 +1,45 @@
+/* Shared scene theme: same palette as the app shell (css/style.css).
+ * Link it first in a scene's <head>:  <link rel="stylesheet" href="theme.css">
+ * Scenes should use these variables, not literal colours, so they follow the app's look. */
+:root {
+  color-scheme: dark;
+  --bg: #111214;
+  --panel: #191b1e;
+  --panel-2: #202327;
+  --panel-3: #2a2e33;
+  --line: #2b2f34;
+  --line-2: #3a3f46;
+  --ink: #e8e9eb;
+  --muted: #8d939b;
+  --faint: #5d636b;
+  --on-color: #111214;          /* text on accent/blue/green/red fills */
+
+  --accent: #ff8a3d;
+  --accent-soft: rgba(255, 138, 61, 0.14);
+  --accent-line: rgba(255, 138, 61, 0.45);
+  --blue: #5aa9ff;
+  --blue-soft: rgba(90, 169, 255, 0.13);
+  --blue-line: rgba(90, 169, 255, 0.4);
+  --green: #3ddc84;
+  --green-soft: rgba(61, 220, 132, 0.12);
+  --red: #ff5d5d;
+  --red-soft: rgba(255, 93, 93, 0.12);
+  --purple: #b48cff;
+
+  /* aliases used by older scenes */
+  --soft: var(--accent-soft);
+  --bluesoft: var(--blue-soft);
+  --good: var(--green);
+  --bad: var(--red);
+
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+html, body { background: var(--panel); color: var(--ink); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--accent-soft); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+button, select { color: var(--ink); background: var(--panel-2); border: 1px solid var(--line-2); transition: background .12s, border-color .12s; }
+button:hover, select:hover { background: var(--panel-3); border-color: var(--faint); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+input[type="checkbox"] { accent-color: var(--accent); }

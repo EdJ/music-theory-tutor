@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Circle of fifths</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
   /* Fit the frame: the circle scales with the available height; the info column scrolls if it must. */
   .wrap { display: flex; gap: 20px; padding: 10px 14px; height: 100vh; }
   .left { flex: 1 1 58%; min-width: 0; display: flex; flex-direction: column; }
@@ -15,24 +15,24 @@
   svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; user-select: none; }
   @media (max-width: 560px) { .wrap { flex-direction: column; } .left { flex: none; height: 70vh; } }
   .bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.on { background: var(--accent); color: var(--on-color); border-color: var(--accent); }
   label { color: var(--muted); font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
-  .node circle { fill: #fff; stroke: #bbb; stroke-width: 1.2; cursor: pointer; transition: fill .2s, stroke .2s; }
+  .node circle { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 1.2; cursor: pointer; transition: fill .2s, stroke .2s; }
   .node:hover circle { stroke: var(--muted); }
-  .node.inscale circle { fill: var(--soft); stroke: #e6b88f; }
+  .node.inscale circle { fill: var(--soft); stroke: var(--accent-line); }
   .node.tonic circle { fill: var(--accent); stroke: var(--accent); }
-  .node.tonic text.major { fill: #fff; }
+  .node.tonic text.major { fill: var(--on-color); }
   .node.held circle { stroke: var(--blue); stroke-width: 3; }
-  .node text { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+  .node text { fill: var(--ink); pointer-events: none; text-anchor: middle; dominant-baseline: central; }
   .node text.major { font-size: 17px; font-weight: 650; }
   .node text.minor { font-size: 11px; fill: var(--muted); }
   .node text.roman { font-size: 11px; font-weight: 700; fill: var(--accent); }
   .node text.sig { font-size: 10px; fill: var(--muted); }
-  .poly-scale { fill: rgba(224,123,57,.08); stroke: rgba(224,123,57,.45); stroke-width: 1.5; }
-  .poly-chord { fill: rgba(224,123,57,.22); stroke: var(--accent); stroke-width: 2; }
-  .poly-held { fill: rgba(59,124,196,.18); stroke: var(--blue); stroke-width: 2.5; }
+  .poly-scale { fill: rgba(255,138,61,.05); stroke: rgba(255,138,61,.45); stroke-width: 1.5; }
+  .poly-chord { fill: rgba(255,138,61,.13); stroke: var(--accent); stroke-width: 2; }
+  .poly-held { fill: rgba(90,169,255,.18); stroke: var(--blue); stroke-width: 2.5; }
   .ring { fill: none; stroke: var(--line); }
   h2 { margin: 0 0 2px; font-size: 22px; }
   .sub { color: var(--muted); margin-bottom: 12px; }
@@ -175,7 +175,7 @@ function draw() {
     svg.append(g);
   }
   const label = state.mode === 'fifths' ? 'each step = 7 semitones' : 'each step = 1 semitone';
-  svg.append(el('text', { x: C, y: C, 'text-anchor': 'middle', fill: '#aaa', 'font-size': 12 }, label));
+  svg.append(el('text', { x: C, y: C, 'text-anchor': 'middle', style: 'fill: var(--faint)', 'font-size': 12 }, label));
 }
 
 // ---- staff: key signature + the scale, as written in sheet music ----

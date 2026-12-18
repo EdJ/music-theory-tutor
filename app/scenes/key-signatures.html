@@ -3,41 +3,41 @@
 <head>
 <meta charset="utf-8">
 <title>Why key signatures grow in fifths</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; --bluesoft:#e8f0fa; --bad:#c62828; --good:#2e7d32; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
   .wrap { height: 100vh; display: flex; flex-direction: column; padding: 12px 18px; gap: clamp(8px, 2.5vh, 22px); }
   .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .head h2 { margin: 0; font-size: 19px; flex: 1; }
-  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--accent); color: var(--on-color); border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
   .keys { display: flex; gap: 4px; }
   .keys span { min-width: 30px; text-align: center; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-  .keys span.done { border-color: #e6b88f; color: var(--ink); }
-  .keys span.cur { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .keys span.done { border-color: var(--accent-line); color: var(--ink); }
+  .keys span.cur { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
 
   .board { display: grid; grid-template-columns: 120px repeat(12, minmax(0, 1fr)); column-gap: 18px; row-gap: 6px; align-items: center; }
   .rowlabel { font-weight: 650; font-size: 15px; }
   .rowlabel small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
   .tile { position: relative; height: clamp(44px, 9vh, 72px); border: 1.5px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center;
-          font-size: clamp(18px, 3.4vh, 26px); font-weight: 600; background: #fff; transition: background .3s, border-color .3s, transform .3s; }
+          font-size: clamp(18px, 3.4vh, 26px); font-weight: 600; background: var(--panel-2); transition: background .3s, border-color .3s, transform .3s; }
   .tile .deg { position: absolute; top: 1px; left: 5px; font-size: 10px; font-weight: 500; color: var(--muted); }
-  .tile.lower { background: var(--bluesoft); border-color: #a9c4e6; }
-  .tile.upper { background: var(--soft); border-color: #e6b88f; }
-  .tile.shared { box-shadow: 0 0 0 3px rgba(192,96,26,.25); }
-  .tile.bad { border-color: var(--bad); color: var(--bad); background: #fdecec; }
-  .tile.fixed { border-color: var(--good); color: var(--good); background: #e9f5ea; transform: translateY(-2px); }
+  .tile.lower { background: var(--bluesoft); border-color: var(--blue-line); }
+  .tile.upper { background: var(--soft); border-color: var(--accent-line); }
+  .tile.shared { box-shadow: 0 0 0 3px rgba(255,138,61,.25); }
+  .tile.bad { border-color: var(--bad); color: var(--bad); background: var(--red-soft); }
+  .tile.fixed { border-color: var(--good); color: var(--good); background: var(--green-soft); transform: translateY(-2px); }
   .step { position: absolute; left: calc(100% + 9px); top: 50%; transform: translate(-50%, -50%); z-index: 1; font-size: 12px; font-weight: 700;
-          min-width: 18px; padding: 0 3px; text-align: center; border-radius: 8px; background: #fff; color: var(--muted); border: 1px solid var(--line); }
-  .step.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
-  .step.good { color: #fff; background: var(--good); border-color: var(--good); }
+          min-width: 18px; padding: 0 3px; text-align: center; border-radius: 8px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+  .step.bad { color: var(--on-color); background: var(--bad); border-color: var(--bad); }
+  .step.good { color: var(--on-color); background: var(--good); border-color: var(--good); }
   .brackets { height: 14px; position: relative; }
   .tetra { font-size: 11px; color: var(--muted); text-align: center; border-top: 2px solid; padding-top: 1px; }
-  .tetra.lower { border-color: #a9c4e6; } .tetra.upper { border-color: #e6b88f; }
+  .tetra.lower { border-color: var(--blue-line); } .tetra.upper { border-color: var(--accent-line); }
   .arrow { grid-column: 2 / -1; text-align: center; color: var(--accent); font-size: 12px; height: 16px; }
 
   .bottom { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 460px); gap: 18px; align-items: start; }
@@ -158,7 +158,7 @@ function render() {
         <p>${up ? `It's the <b>7th degree</b>, the leading tone: it has to sit a semitone under the new tonic ${pretty(newK)}.`
                 : `It's the <b>4th degree</b>: it has to sit a semitone above the 3rd.`} That one note is the new ${up ? 'sharp' : 'flat'} added to the key signature.</p>
         <p class="q">${t < 6 ? 'Press Next for the following key.' : 'Press Next for the whole pattern.'}</p>`;
-      staffHtml = Lab.staff({ ...sigCount(t + 1), sigColor: '#c0601a', notes: T.withOctaves(fixedNotes, 4).map((p, i) => ({ pitch: p, color: i === changed ? '#2e7d32' : undefined })), width: 360 });
+      staffHtml = Lab.staff({ ...sigCount(t + 1), sigColor: '#ff8a3d', notes: T.withOctaves(fixedNotes, 4).map((p, i) => ({ pitch: p, color: i === changed ? '#3ddc84' : undefined })), width: 360 });
       acts = `<button id="hear-naive">▶ Before</button><button id="hear-fixed">▶ After</button>`;
     }
   } else {

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Tritone substitution</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0da; --accent:#c0601a; --soft:#fbeee2; --blue:#3b7cc4; --bluesoft:#e8f0fa; --green:#2e7d32; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  body { margin: 0; overflow: hidden; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
   .wrap { display: flex; gap: 18px; padding: 10px 16px; height: 100vh; }
   .left { flex: 1 1 55%; min-width: 0; display: flex; }
   svg { width: 100%; height: 100%; display: block; }
@@ -15,10 +15,10 @@
   h2 { margin: 0 0 6px; font-size: 20px; }
   .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin-top: 10px; }
   .roots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 4px; }
-  button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.reveal { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.on { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
+  button.reveal { background: var(--blue); border-color: var(--blue); color: var(--on-color); }
   .chord { font-size: 17px; margin: 2px 0; }
   .chord b { font-size: 19px; }
   .dom { color: var(--accent); } .sub { color: var(--blue); } .ton { color: var(--green); }
@@ -28,15 +28,15 @@
   .muted { color: var(--muted); }
   /* svg */
   .ring { fill: none; stroke: var(--line); }
-  .pc circle { fill: #fff; stroke: #ccc; stroke-width: 1.2; }
-  .pc text { text-anchor: middle; dominant-baseline: central; font-size: 15px; font-weight: 600; fill: #999; }
+  .pc circle { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 1.2; }
+  .pc text { text-anchor: middle; dominant-baseline: central; font-size: 15px; font-weight: 600; fill: var(--faint); }
   .pc.d circle { fill: var(--soft); stroke: var(--accent); stroke-width: 2; } .pc.d text { fill: var(--ink); }
   .pc.s circle { fill: var(--bluesoft); stroke: var(--blue); stroke-width: 2; } .pc.s text { fill: var(--ink); }
-  .pc.ds circle { fill: url(#both); stroke: #7a4f8f; stroke-width: 2.5; } .pc.ds text { fill: var(--ink); }
+  .pc.ds circle { fill: url(#both); stroke: var(--purple); stroke-width: 2.5; } .pc.ds text { fill: var(--ink); }
   .pc.t circle { stroke: var(--green); stroke-width: 3; }
-  .poly-d { fill: rgba(224,123,57,.12); stroke: var(--accent); stroke-width: 2; }
-  .poly-s { fill: rgba(59,124,196,.12); stroke: var(--blue); stroke-width: 2; }
-  .tritone { stroke: #7a4f8f; stroke-width: 4; stroke-linecap: round; }
+  .poly-d { fill: rgba(255,138,61,.12); stroke: var(--accent); stroke-width: 2; }
+  .poly-s { fill: rgba(90,169,255,.12); stroke: var(--blue); stroke-width: 2; }
+  .tritone { stroke: var(--purple); stroke-width: 4; stroke-linecap: round; }
   .res { stroke: var(--green); stroke-width: 2.5; fill: none; marker-end: url(#arr); }
   .lbl { font-size: 11px; fill: var(--muted); text-anchor: middle; }
 </style>
@@ -76,8 +76,8 @@ function draw() {
   d.forEach((n) => { nameAt[n.pc] = nameAt[n.pc] && nameAt[n.pc] !== n.name ? `${n.name}/${nameAt[n.pc]}` : n.name; });
 
   const out = [`<defs>
-      <linearGradient id="both" x1="0" x2="1"><stop offset="50%" stop-color="#fbeee2"/><stop offset="50%" stop-color="#e8f0fa"/></linearGradient>
-      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"/></marker>
+      <linearGradient id="both" x1="0" x2="1"><stop offset="50%" stop-color="#3a2a1f"/><stop offset="50%" stop-color="#1e2d3f"/></linearGradient>
+      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
     </defs>`, `<circle class="ring" cx="${CX}" cy="${CY}" r="${R}"/>`];
   const poly = (notes, cls) => `<polygon class="${cls}" points="${notes.map((n) => pos(n.pc).join(',')).join(' ')}"/>`;
   out.push(poly(d, 'poly-d'));
@@ -119,7 +119,7 @@ function info() {
     <div class="chord ton"><b>${tonName}</b> &nbsp;${names(t)} <span class="muted">(where both resolve)</span></div>
     <div class="k">Read the diagram</div>
     <ul>
-      <li>The <b style="color:#7a4f8f">purple line</b> is ${domName}'s tritone, ${d[1].name}–${d[3].name}. It goes straight through the centre because 6 semitones is half the circle.</li>
+      <li>The <b style="color:var(--purple)">purple line</b> is ${domName}'s tritone, ${d[1].name}–${d[3].name}. It goes straight through the centre because 6 semitones is half the circle.</li>
       <li>Turning a shape halfway round (+6) leaves that line where it is, with its two ends swapped.${shown ? ` The <span class="sub">blue</span> ${subName} shares exactly those two notes: ${s[3].name} = ${d[1].name} and ${s[1].name} = ${d[3].name}.` : ''}</li>
       <li><span class="ton">Green arrows</span>: ${d[1].name} rises a semitone to ${t[0].name}, and ${d[3].name} falls a semitone to ${t[1].name}. ${shown ? 'This is the same in both chords.' : ''}</li>
       ${shown ? `<li>Bass: ${d[0].name} → ${t[0].name} falls a 5th, while ${s[0].name} → ${t[0].name} slides down a semitone.</li>` : ''}
