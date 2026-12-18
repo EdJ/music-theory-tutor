@@ -17,7 +17,7 @@ Everything runs on `127.0.0.1`. Nothing leaves your machine.
 
 1. **Get the code** and start the app. It needs only Python 3.9+ and no packages:
    ```sh
-   git clone <this repo> theory-lab && cd theory-lab
+   git clone https://github.com/EdJ/music-theory-tutor.git theory-lab && cd theory-lab
    mkdir -p ~/theory-lab-data/scenes          # your chat history and private scenes live here, outside the repo
    THEORY_LAB_DATA=~/theory-lab-data THEORY_LAB_SCENES=~/theory-lab-data/scenes python3 app/server.py
    ```
