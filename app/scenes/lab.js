@@ -149,8 +149,11 @@
     if (!actx) {
       actx = new AudioContext();
       master = actx.createGain();
-      master.gain.value = 0.22;
-      master.connect(actx.destination);
+      master.gain.value = 0.55;                 // same level + limiter as the app (js/audio.js)
+      const lim = actx.createDynamicsCompressor();
+      lim.threshold.value = -6; lim.knee.value = 3; lim.ratio.value = 20;
+      lim.attack.value = 0.002; lim.release.value = 0.15;
+      master.connect(lim).connect(actx.destination);
     }
     if (actx.state === 'suspended') actx.resume();
     return actx;

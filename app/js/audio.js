@@ -2,6 +2,18 @@
 // scheduled notes (play) for demos.
 import { midiToFreq } from './theory.js';
 
+// Output level, then a brick-wall-ish limiter so big chords can't clip.
+export const MASTER_GAIN = 0.55;
+export function makeLimiter(ctx) {
+  const lim = ctx.createDynamicsCompressor();
+  lim.threshold.value = -6;   // dBFS
+  lim.knee.value = 3;
+  lim.ratio.value = 20;
+  lim.attack.value = 0.002;
+  lim.release.value = 0.15;
+  return lim;
+}
+
 export class Synth {
   constructor() {
     this.ctx = null;
@@ -12,8 +24,8 @@ export class Synth {
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.22;
-      this.master.connect(this.ctx.destination);
+      this.master.gain.value = MASTER_GAIN;
+      this.master.connect(makeLimiter(this.ctx)).connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
