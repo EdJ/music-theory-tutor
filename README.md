@@ -11,6 +11,26 @@ A local web app for learning music theory with a tutor (Claude) at your side. Yo
 
 Everything runs on `127.0.0.1`. Nothing leaves your machine.
 
+## Setup
+
+1. **Get the code** and start the app. It needs only Python 3.9+ and no packages:
+   ```sh
+   git clone <this repo> theory-lab && cd theory-lab
+   mkdir -p ~/theory-lab-data/scenes          # your chat history and private scenes live here, outside the repo
+   THEORY_LAB_DATA=~/theory-lab-data THEORY_LAB_SCENES=~/theory-lab-data/scenes python3 app/server.py
+   ```
+   Open http://localhost:8000 in Chrome or Edge. Allow MIDI access if you want to use a keyboard.
+
+2. **Install the tutor skill.** The teaching method comes from the [Socratic tutor skill](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md): one question at a time, a skill map with levels, strict evaluation and spaced review. For Claude Code, save that `SKILL.md` as `~/.claude/skills/socratic-tutor/SKILL.md`.
+
+3. **Connect the agent.** In Claude Code, start a session in this folder and ask it to tutor you on a topic. Ask it to watch the site chat as well, with the command below (on Claude Code's Monitor, re-armed every 30 minutes). Then each message you send from the page reaches the agent, and it replies in the page:
+   ```sh
+   THEORY_LAB_DATA=~/theory-lab-data python3 -u tools/watch.py
+   ```
+   Replies, diagrams and scenes go back through the HTTP API (see "The tutor side" below).
+
+4. **Optional:** set up the local voice (see "Text-to-speech" below).
+
 ## Run
 
 ```sh
