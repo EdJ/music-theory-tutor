@@ -253,6 +253,7 @@ function notifyStage() {
   const notes = [...held].sort((a, b) => a - b);
   stage?.setHeld(notes);
   composer?.setHeld(notes);
+  flashcards?.setHeld(notes);
 }
 
 initMidi({
@@ -290,7 +291,11 @@ function snapshot() {
   };
 }
 
-const chatApi = { synth, setFocus, snapshot, setThinkLock, setKeyContext, clearLastPlayed: () => { lastPlayed = []; }, openStage: (spec) => { if (spec?.scene === 'composer') openComposer(spec); else stage.open(spec); } };
+const chatApi = { synth, setFocus, snapshot, setThinkLock, setKeyContext, clearLastPlayed: () => { lastPlayed = []; }, openStage: (spec) => {
+  if (spec?.scene === 'composer') openComposer(spec);
+  else if (spec?.scene === 'flashcards') openFlashcards(spec);
+  else stage.open(spec);
+} };
 
 // ---- Stage -----------------------------------------------------------------
 
@@ -324,8 +329,44 @@ function openComposer(spec) {
   else { try { spec = JSON.parse(localStorage.getItem('composer.last')); } catch { spec = null; } }
   composer.open({ ...(spec ?? {}), scene: 'composer' }, { remember: false });
 }
+// The Flashcards tab: its own stage, always holding the flashcards scene. "Scales & keys" (the built-in
+// course, no params) is always there; a chat `stage` block for `flashcards` adds a set from Claude to the
+// picker and opens it. Each set keeps its own progress (scene state is saved per params).
+var flashcards = initStage($('#flashcards'), { ...stageOptions, onOpen: () => showTab('flashcards') });
+let flashcardsOpen = false;
+const FC_SETS = 'flashcards.sets';
+const FC_CURRENT = 'flashcards.current';
+const fcSets = () => { try { return JSON.parse(localStorage.getItem(FC_SETS)) || []; } catch { return []; } };
+function renderFcPicker(current) {
+  const sel = $('#fc-set');
+  sel.replaceChildren(new Option('Scales & keys (course)', ''),
+    ...fcSets().map((set, i) => new Option(`${set.title || 'Set from Claude'}`, String(i))));
+  sel.value = current;
+}
+function openFlashcards(spec) {
+  flashcardsOpen = true;
+  let current = localStorage.getItem(FC_CURRENT) ?? '';
+  const params = spec?.params;
+  if (params && Object.keys(params).length) {
+    const key = JSON.stringify(params);
+    const sets = fcSets().filter((s) => JSON.stringify(s.params) !== key);
+    sets.unshift({ title: params.title || spec.title || 'Set from Claude', params });
+    localStorage.setItem(FC_SETS, JSON.stringify(sets.slice(0, 12)));
+    current = '0';
+  } else if (spec) current = '';
+  const set = current === '' ? null : fcSets()[Number(current)];
+  if (!set) current = '';
+  localStorage.setItem(FC_CURRENT, current);
+  renderFcPicker(current);
+  flashcards.open({ scene: 'flashcards', ...(set ? { params: set.params } : {}) }, { remember: false });
+}
+$('#fc-set').addEventListener('change', (e) => {
+  localStorage.setItem(FC_CURRENT, e.target.value);
+  openFlashcards();
+});
 // whichever stage is in view gets the action keys
-const activeStage = () => (activeTab === 'composer' ? composer : activeTab === 'stage' ? stage : null);
+const activeStage = () => (activeTab === 'composer' ? composer : activeTab === 'flashcards' ? flashcards
+  : activeTab === 'stage' ? stage : null);
 
 // ---- Glossary tab: glossary/glossary.md in the repo (git-ignored), kept by Claude ----
 let glossaryText = '';
@@ -379,8 +420,9 @@ function showTab(tab) {
   const changed = tab !== activeTab;
   activeTab = tab;
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  for (const t of ['stage', 'chord', 'key', 'composer', 'glossary']) $(`#tab-${t}`).hidden = t !== tab;
+  for (const t of ['stage', 'chord', 'key', 'composer', 'flashcards', 'glossary']) $(`#tab-${t}`).hidden = t !== tab;
   if (tab === 'composer' && !composerOpen) openComposer();
+  if (tab === 'flashcards' && !flashcardsOpen) openFlashcards();
   if (tab === 'glossary' && changed) loadGlossary();
   if (changed) renderActive(); // the visible tool tab owns the keyboard highlights
 }
@@ -401,4 +443,6 @@ renderKey();
 renderChord();
 renderActive();
 renderLive();
+// Flashcards live in their own tab now: don't also reopen them on the Stage (both would save the same progress).
+try { if (JSON.parse(localStorage.getItem('stage.last'))?.scene === 'flashcards') localStorage.removeItem('stage.last'); } catch { /* none */ }
 stage.restore(); // back to whatever was on stage (or ?scene=name)

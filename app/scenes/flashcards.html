@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flashcards</title>
+<!--
+  Question-and-answer cards with spaced repetition. The app's Flashcards tab hosts this scene: with no params
+  it is the built-in course "Scales & keys"; Claude's sets (params) open in the same tab, each with its own
+  progress (saved per params).
+
+  The course, in levels. A level opens when 80% of the one before is in box 3+, or early from the Deck panel;
+  once open it stays open. New cards come in lowest level first.
+    1 Sharps & flats per key (count both ways, major)   2 Order of sharps & flats, key signatures
+    3 Spelling major scales   4 Minor keys (relatives, minor counts and scales)   5 Useful degrees (4th, 5th, 7th)
+
+  Flavours, switchable in the scene:
+    mixed:  the default. New cards, cards missed last time and cards missed about half the time are
+            "choice"; the rest are "answer". A right pick lifts a card no higher than box 2, so the
+            upper boxes take open answers
+    answer: the scene checks what the learner enters. Notes: click a letter (a ♭ ♯ pair pops up above it),
+            type ("Eb F G Ab"), or play them (a played note is checked by pitch only). Counts ("how many
+            sharps or flats"): click 1♯…7♯ / 1♭…7♭ / none, or type "3b". Answers of a known length rotate
+            once full. After a scale card, "now play it" listens for the scale up an octave
+    choice: question plus three answers; pick one (one right, two plausible traps)
+    flip:   question on the front; Turn it, then mark yourself Got it / Missed
+
+  Params for a set (all optional; none = the course):
+  { "title": "Flat keys",
+    "mode": "mixed" | "answer" | "choice" | "flip", // starting flavour (default "mixed")
+    "count": 20,                                    // cards per round
+    "newPerRound": 8,                               // new cards per round (2 while many are shaky)
+    "deck": {                                       // a slice of the built-in generator
+      "keys": ["F","Bb","Eb"],                      // tonics (default: all 15 per mode)
+      "modes": ["major","minor"],                   // natural minor
+      "maxAccidentals": 7,
+      "kinds": ["count","fromSignature","order","signature","notes","relative","degree"],
+      "degrees": [4,5,7] },
+    "cards": [                                      // OR your own cards
+      { "q": "*Leading note* of *D major*?", "a": "C♯",   // *…* highlights a key part of the question
+        "answer": ["C#"],                           // for answer mode: spelled notes ("C# E G#" also works);
+        "order": true,                              //   order false = any order. No answer: self-marked flip
+        "wrong": ["C", "B"],                        // distractors for choice mode (else other cards' answers)
+        "play": ["D4","E4","F#4","G4","A4","B4","C#5","D5"],  // "Hear it" on the back
+        "note": "shown on the back",
+        "staff": { "sharps": 2, "notes": ["C#5"] } }   // optional Lab.staff() drawing on the back
+    ] }
+  Controls: Enter = check / turn / next, Esc = clear, Backspace = undo a note, Space = hear it (after answering),
+  1 2 3 = pick (choice) or 1 Missed / 2 Got it (flip).
+  At the end of each round the scene posts a summary to the chat (with level progress for the course).
+-->
+<link rel="stylesheet" href="theme.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 15px/1.45 var(--sans); color: var(--ink); background: var(--panel); }
+  .wrap { height: 100vh; display: flex; flex-direction: column; gap: 12px; padding: 12px 18px; }
+  .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .head h2 { margin: 0; font-size: 20px; flex: 1; min-width: 120px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 5px 12px; background: transparent; color: var(--muted); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--on-color); border-color: var(--accent); font-weight: 650; }
+  button.ghost { background: transparent; }
+  .progress { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+  .bar { flex: 1; height: 4px; background: var(--panel-3); border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width .25s; }
+  .score b { color: var(--green); font-weight: 600; } .score s { color: var(--red); text-decoration: none; font-weight: 600; }
+
+  .stagecard { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; perspective: 1400px; }
+  .card { position: relative; width: min(640px, 100%); height: min(300px, 52vh); transform-style: preserve-3d; transition: transform .45s cubic-bezier(.3,.7,.3,1); cursor: pointer; }
+  .card.turned { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; backface-visibility: hidden; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-2);
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px 24px; text-align: center; }
+  .face.back { transform: rotateY(180deg); border-color: var(--accent-line); }
+  .tag { position: absolute; top: 10px; left: 14px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .box { position: absolute; top: 10px; right: 14px; color: var(--faint); font-size: 11px; }
+  .q { font-size: clamp(20px, 3.6vh, 28px); font-weight: 650; }
+  .q em { font-style: normal; color: var(--accent); }
+  .done li em { font-style: normal; color: var(--ink); }
+  .a { font-size: clamp(22px, 4.2vh, 34px); font-weight: 700; color: var(--accent); letter-spacing: .02em; }
+  .note { color: var(--muted); font-size: 14px; }
+  .face .staff { width: min(380px, 90%); max-height: 34%; }
+  .tap { color: var(--faint); font-size: 12px; }
+
+  .qcard { width: min(640px, 100%); border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-2); padding: 18px 24px; text-align: center; position: relative; }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(640px, 100%); }
+  .choice { padding: 14px 10px; font-size: clamp(15px, 2.4vh, 19px); font-weight: 600; text-align: center; border-radius: 10px; position: relative; line-height: 1.3; }
+  .choice kbd { position: absolute; top: 4px; left: 7px; font: 11px var(--mono); color: var(--faint); }
+  .choice.right { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+  .choice.wrong { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+  .choice[disabled] { cursor: default; }
+  .after { min-height: 92px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .after .staff { width: min(380px, 90%); }
+  .verdict { font-weight: 650; } .verdict.ok { color: var(--green); } .verdict.bad { color: var(--red); }
+
+  .slots { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; min-height: 52px; align-items: center; }
+  .slot { min-width: 46px; height: 46px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--blue-line); background: var(--blue-soft);
+          display: grid; place-items: center; font-size: 20px; font-weight: 650; position: relative; }
+  .slot.empty { border-style: dashed; border-color: var(--line-2); background: transparent; }
+  .slot.cur { border-color: var(--accent); border-style: solid; }
+  .slot.ok { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+  .slot.bad { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+  .slot small { position: absolute; bottom: -15px; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .slot .pl { position: absolute; top: 1px; right: 4px; font-size: 9px; color: var(--muted); font-weight: 400; }
+  .none { color: var(--faint); font-size: 14px; }
+  .pad { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .pad .grp { display: flex; gap: 5px; align-items: center; }
+  .pad button { min-width: 44px; height: 42px; padding: 0 10px; font-size: 18px; font-weight: 600; }
+  /* clicking a letter pops a ♭ ♯ pair up above it, to change that note without travelling */
+  .pad .letters { gap: 5px; }
+  .lk { position: relative; }
+  .lk.cur .let { border-color: var(--accent); color: var(--accent); }
+  .lk .pop { position: absolute; bottom: calc(100% + 5px); left: 50%; display: flex; gap: 3px; padding: 3px; z-index: 2;
+             background: var(--panel-3); border: 1px solid var(--accent-line); border-radius: 9px; box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+             opacity: 0; pointer-events: none; transform: translate(-50%, 6px) scale(.9); transition: transform .14s ease-out, opacity .1s; }
+  .lk.on .pop { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .pad .lk .pop button { min-width: 0; width: 34px; height: 32px; padding: 0; font-size: 17px; color: var(--accent); border-radius: 6px; }
+  .typed { display: flex; gap: 8px; justify-content: center; align-items: center; }
+  .typed input { font: 16px var(--mono); width: min(320px, 60vw); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2);
+                 background: var(--panel); color: var(--ink); }
+  .typed input:focus { outline: none; border-color: var(--accent); }
+  .feedback { min-height: 22px; text-align: center; }
+  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .keys { color: var(--faint); font-size: 12px; text-align: center; }
+
+  .lvl { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+  .pad.counts { flex-direction: column; align-items: center; gap: 6px; }
+  .pad.counts button { min-width: 50px; }
+  .pad.counts button.zero { min-width: 90px; font-size: 15px; }
+  .pad.counts button.sel { border-color: var(--accent); color: var(--accent); }
+  .playit { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); }
+  .playit.done { color: var(--green); }
+  .playit .dots { display: inline-flex; gap: 4px; }
+  .playit .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--line-2); }
+  .playit .dots i.hit { background: var(--accent); border-color: var(--accent); }
+  .playit.done .dots i.hit { background: var(--green); border-color: var(--green); }
+  .levels { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 2px; }
+  .level { display: grid; grid-template-columns: 22px 1fr 120px 40px 92px; gap: 10px; align-items: center; color: var(--ink); }
+  .level .n { color: var(--muted); text-align: center; }
+  .level .nm small { display: block; color: var(--muted); font-size: 12px; }
+  .level.locked { opacity: .55; }
+  .level.cur .n { color: var(--accent); font-weight: 700; }
+  .level .meter { height: 5px; background: var(--panel-3); border-radius: 3px; overflow: hidden; }
+  .level .meter i { display: block; height: 100%; background: var(--green); }
+  .level .pct, .level .st { color: var(--muted); font-size: 12px; }
+  .level button { font-size: 12px; padding: 3px 8px; }
+  details.deck { font-size: 13px; color: var(--muted); }
+  details.deck[open] { max-height: 46vh; overflow-y: auto; }
+  details.deck summary { cursor: pointer; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 0 0; align-items: center; }
+  .opts label { display: inline-flex; gap: 5px; align-items: center; color: var(--ink); }
+  .opts .k { color: var(--muted); }
+  .done ul { text-align: left; margin: 6px 0; padding-left: 20px; max-height: 30vh; overflow-y: auto; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+const T = Lab.theory;
+const P = Lab.params || {};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// questions mark their key parts with *…*: highlighted on the card, dropped in plain text
+const plainQ = (q) => String(q).replace(/\*([^*]+)\*/g, '$1');
+const htmlQ = (q) => esc(q).replace(/\*([^*]+)\*/g, '<em>$1</em>');
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------------------------------------------------------------- scale cards
+const TONICS = {
+  major: ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'],
+  minor: ['A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#', 'D', 'G', 'C', 'F', 'Bb', 'Eb', 'Ab'],
+};
+const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
+const FLAT_ORDER = ['B', 'E', 'A', 'D', 'G', 'C', 'F'];
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th'];
+const DEGREE_NAME = ['', 'tonic', 'supertonic', 'mediant', 'subdominant', 'dominant', 'submediant', 'leading note'];
+const KINDS = {
+  count: 'How many ♯/♭',
+  fromSignature: 'Key from signature',
+  order: 'Order of sharps & flats',
+  signature: 'Key signature',
+  notes: 'Notes of the scale',
+  relative: 'Relative major/minor',
+  degree: 'Scale degrees',
+};
+const KIND_TAG = { count: 'key signature', fromSignature: 'key signature', order: 'order of accidentals', signature: 'key signature',
+  notes: 'scale', relative: 'relative key', degree: 'degree' };
+
+const pn = (ascii) => T.pretty(T.parse(ascii));                 // "Bb" -> "B♭"
+const keyName = (t, m) => `${pn(t)} ${m}`;
+const noteName = (n) => T.pretty(n);
+function sigOf(tonic, mode) {
+  const sc = T.scale(tonic, mode);
+  const sharps = sc.filter((n) => n.acc > 0).length;
+  const flats = sc.filter((n) => n.acc < 0).length;
+  return { sharps, flats, count: sharps + flats };
+}
+function sigText({ sharps, flats }) {
+  if (sharps) return `${sharps} sharp${sharps > 1 ? 's' : ''}: ${SHARP_ORDER.slice(0, sharps).map((l) => l + '♯').join(' ')}`;
+  if (flats) return `${flats} flat${flats > 1 ? 's' : ''}: ${FLAT_ORDER.slice(0, flats).map((l) => l + '♭').join(' ')}`;
+  return 'no sharps or flats';
+}
+const sigShort = ({ sharps, flats }) => (sharps ? `${sharps} sharp${sharps > 1 ? 's' : ''}` : flats ? `${flats} flat${flats > 1 ? 's' : ''}` : 'no sharps or flats');
+// a signature as a count token: "4#", "3b", "0"
+const sigToken = ({ sharps, flats }) => (sharps ? `${sharps}#` : flats ? `${flats}b` : '0');
+const tokenSig = (tok) => { const m = /^(\d)([#b]?)$/.exec(tok) || []; const n = Number(m[1] || 0); return m[2] === '#' ? { sharps: n, flats: 0 } : { sharps: 0, flats: m[2] === 'b' ? n : 0 }; };
+const tokenPretty = (tok) => (tok === '0' ? 'none' : tok.replace('#', '♯').replace('b', '♭'));
+const keyBySig = (mode, s) => TONICS[mode].find((t) => { const g = sigOf(t, mode); return g.sharps === s.sharps && g.flats === s.flats; });
+// the key `steps` places round the circle of fifths (+ = sharpwards)
+function circleStep(mode, s, steps) {
+  const pos = s.sharps - s.flats + steps;
+  if (pos < -7 || pos > 7) return null;
+  return keyBySig(mode, pos >= 0 ? { sharps: pos, flats: 0 } : { sharps: 0, flats: -pos });
+}
+const altered = (n, d) => ({ letter: n.letter, acc: n.acc + d });
+const accOk = (n) => n.acc >= -2 && n.acc <= 2;
+const scaleText = (notes) => notes.map(noteName).join(' ');
+function scalePlay(tonic, mode) {
+  const sc = T.scale(tonic, mode);
+  const startOct = ['A', 'B'].includes(sc[0].letter) ? 3 : 4;
+  const up = T.withOctaves(sc, startOct);
+  const top = sc[0].ascii + (Number(up[0].slice(-1)) + 1);
+  return [...up, top];
+}
+function scaleStaff(tonic, mode, mark = null) {
+  const s = sigOf(tonic, mode);
+  const sc = T.scale(tonic, mode);
+  const pitches = T.withOctaves(sc, 4);
+  return { sharps: s.sharps, flats: s.flats, notes: pitches.map((p, i) => ({ pitch: p, label: i + 1, color: mark === i + 1 ? 'var(--accent)' : null })) };
+}
+// wrong but plausible versions of a scale: one note (not the tonic) with an accidental forgotten or
+// one too many, in the key's own direction (flat keys only gain/lose flats, sharp keys sharps)
+function scaleTraps(sc) {
+  const dir = sc.some((n) => n.acc < 0) ? [-1] : sc.some((n) => n.acc > 0) ? [1] : [-1, 1];
+  const want = scaleText(sc);
+  const out = new Set();
+  for (const i of shuffle([1, 2, 3, 4, 5, 6])) {
+    const n = sc[i];
+    const alts = n.acc === 0 ? dir.map((d) => ({ letter: n.letter, acc: d })) : [{ letter: n.letter, acc: 0 }];
+    for (const a of alts) {
+      const v = scaleText(sc.map((x, j) => (j === i ? a : x)));
+      if (v !== want) out.add(v);
+    }
+  }
+  return [...out];
+}
+
+// The order of sharps and flats: the two whole sequences, and each position on its own ("the 3rd flat?").
+function orderCards() {
+  const cards = [];
+  for (const [kind, letters, acc, sym] of [['sharps', SHARP_ORDER, '#', '♯'], ['flats', FLAT_ORDER, 'b', '♭']]) {
+    const notes = letters.map((l) => l + acc);
+    const text = letters.map((l) => l + sym).join(' ');
+    const swap = (i) => { const a = letters.slice(); [a[i], a[i + 1]] = [a[i + 1], a[i]]; return a.map((l) => l + sym).join(' '); };
+    const dir = acc === '#' ? 1 : -1;
+    cards.push({ id: `order:${kind}`, kind: 'order', q: `The *order of ${kind}*?`, a: text, answer: notes, slots: 7, dir,
+      wrong: [swap(1), swap(3), swap(4), letters.slice().reverse().map((l) => l + sym).join(' ')],
+      how: `All 7, in the order they're added to a key signature.`,
+      staff: { [kind]: 7, notes: [] }, note: kind === 'sharps' ? 'Father Charles Goes Down And Ends Battle' : 'the sharps backwards: Battle Ends And Down Goes Charles\' Father' });
+    letters.forEach((l, i) => {
+      const near = [letters[i - 1], letters[i + 1], letters[i + 2]].filter(Boolean).map((x) => x + sym);
+      cards.push({ id: `nth:${kind}:${i + 1}`, kind: 'order', q: `The *${ORD[i + 1]} ${kind.slice(0, -1)}* in a key signature?`, a: l + sym,
+        answer: [l + acc], dir, wrong: near, how: 'One note.',
+        staff: { [kind]: i + 1, notes: [], sigColor: 'var(--accent)' }, note: `${sym} order: ${text}` });
+    });
+  }
+  return cards;
+}
+
+// opts: { keys, modes, kinds, maxAccidentals, degrees }
+function scaleDeck(opts = {}) {
+  const modes = (opts.modes || ['major', 'minor']).filter((m) => TONICS[m]);
+  const kinds = (opts.kinds || Object.keys(KINDS)).filter((k) => KINDS[k]);
+  const maxAcc = opts.maxAccidentals ?? 7;
+  const degrees = opts.degrees || [4, 5, 7];
+  const cards = kinds.includes('order') ? orderCards() : [];
+  for (const mode of modes) {
+    const other = mode === 'major' ? 'minor' : 'major';
+    const tonics = (opts.keys || TONICS[mode]).filter((t) => TONICS[mode].includes(t));
+    for (const t of tonics) {
+      const s = sigOf(t, mode);
+      if (s.count > maxAcc) continue;
+      const sc = T.scale(t, mode);
+      const K = keyName(t, mode);
+      const dir = s.flats ? -1 : s.sharps ? 1 : 0;   // which way to spell played black keys
+      const back = { play: scalePlay(t, mode), key: { tonic: t, mode }, dir };
+      const sigStaff = { sharps: s.sharps, flats: s.flats, notes: [] };
+      if (kinds.includes('count')) {
+        const traps = [];
+        for (const d of [-1, 1, -2, 2]) {
+          const n = s.count + d;
+          if (n >= 0 && n <= 7) traps.push(sigShort(s.flats ? { sharps: 0, flats: n } : { sharps: n, flats: 0 }));
+        }
+        traps.push(s.count ? sigShort(s.flats ? { sharps: s.count, flats: 0 } : { sharps: 0, flats: s.count }) : '1 sharp');
+        cards.push({ id: `count:${t}:${mode}`, kind: 'count', q: `How many sharps or flats in *${K}*?`, a: sigShort(s),
+          token: sigToken(s), input: 'count', wrong: traps, ...back, staff: sigStaff, note: sigText(s), how: 'Pick the number.' });
+      }
+      if (kinds.includes('fromSignature')) {
+        const traps = [circleStep(mode, s, 1), circleStep(mode, s, -1), circleStep(mode, s, 2), circleStep(mode, s, -2)]
+          .filter(Boolean).map((x) => keyName(x, mode));
+        cards.push({ id: `from:${t}:${mode}`, kind: 'fromSignature', q: `Which *${mode}* key has *${sigShort(s)}*?`, a: K,
+          wrong: traps, ...back, staff: sigStaff, note: sigText(s), answer: [t], how: 'The tonic.' });
+      }
+      if (kinds.includes('signature')) {
+        const traps = [];
+        for (const d of [-1, 1, -2, 2]) {
+          const n = s.count + d;
+          if (n < 0 || n > 7) continue;
+          traps.push(sigText(s.flats ? { sharps: 0, flats: n } : { sharps: n, flats: 0 }));
+        }
+        if (s.count) traps.push(sigText(s.flats ? { sharps: s.count, flats: 0 } : { sharps: 0, flats: s.count }));
+        cards.push({ id: `sig:${t}:${mode}`, kind: 'signature', q: `Key signature of *${K}*?`, a: sigText(s),
+          wrong: traps, ...back, staff: sigStaff,
+          answer: s.sharps ? SHARP_ORDER.slice(0, s.sharps).map((l) => l + '#') : FLAT_ORDER.slice(0, s.flats).map((l) => l + 'b'),
+          order: 'soft', how: 'The sharps or flats, in the order they are written. None? Just check.' });
+      }
+      if (kinds.includes('notes')) {
+        cards.push({ id: `notes:${t}:${mode}`, kind: 'notes', q: `Notes of *${K}*?`, a: scaleText(sc),
+          wrong: scaleTraps(sc), ...back, staff: scaleStaff(t, mode), note: mode === 'minor' ? 'natural minor' : '',
+          answer: sc.map((n) => n.ascii), slots: 7, how: 'The 7 notes, from the tonic up.' });
+      }
+      if (kinds.includes('relative')) {
+        const rel = keyBySig(other, s);
+        if (rel) {
+          const parallel = TONICS[other].includes(t) ? keyName(t, other) : null;
+          const third = mode === 'major' ? sc[2] : sc[5];        // the usual mix-ups: parallel key, wrong 3rd
+          const thirdKey = TONICS[other].includes(third.ascii) && third.ascii !== rel ? keyName(third.ascii, other) : null;
+          const traps = [parallel, thirdKey, ...[1, -1, 2, -2].map((d) => circleStep(other, s, d)).filter(Boolean).map((x) => keyName(x, other))]
+            .filter(Boolean);
+          cards.push({ id: `rel:${t}:${mode}`, kind: 'relative', q: `Relative *${other}* of *${K}*?`, a: keyName(rel, other),
+            wrong: traps, note: `both have ${sigShort(s)}`, play: scalePlay(rel, other), key: { tonic: rel, mode: other },
+            staff: sigStaff, dir, answer: [rel], how: 'The tonic.' });
+        }
+      }
+      if (kinds.includes('degree')) {
+        for (const d of degrees) {
+          if (d < 2 || d > 7) continue;
+          const n = sc[d - 1];
+          const traps = [altered(n, -1), altered(n, 1)].filter(accOk).map(noteName);
+          traps.push(noteName(sc[d % 7]), noteName(sc[d - 2]));
+          const label = mode === 'minor' && d === 7 ? 'subtonic' : DEGREE_NAME[d];
+          cards.push({ id: `deg:${t}:${mode}:${d}`, kind: 'degree', q: `*${ORD[d]}* degree of *${K}*?`, a: noteName(n),
+            note: `degree ${d}, the ${label}`, wrong: traps, ...back, staff: scaleStaff(t, mode, d), answer: [n.ascii], how: 'One note.' });
+        }
+      }
+    }
+  }
+  return cards;
+}
+
+// The built-in course: levels that build on each other. A level opens when 80% of the one before
+// is in box 3 or higher (or when the learner opens it early).
+const LEVELS = [
+  { name: 'Sharps & flats per key', about: 'How many ♯/♭ each major key has, both ways round.',
+    cards: () => scaleDeck({ modes: ['major'], kinds: ['count', 'fromSignature'] }) },
+  { name: 'Order of sharps & flats', about: 'F C G D A E B and back, then whole key signatures.',
+    cards: () => scaleDeck({ modes: ['major'], kinds: ['order', 'signature'] }) },
+  { name: 'Spelling major scales', about: 'The letters in order, with the key\'s sharps or flats on them.',
+    cards: () => scaleDeck({ modes: ['major'], kinds: ['notes'] }) },
+  { name: 'Minor keys', about: 'Relative majors and minors, minor signatures and minor scales.',
+    cards: () => [...scaleDeck({ modes: ['major', 'minor'], kinds: ['relative'] }), ...scaleDeck({ modes: ['minor'], kinds: ['count', 'notes'] })] },
+  { name: 'Useful degrees', about: 'The 4th, the 5th and the leading note: IV, V and the pull home.',
+    cards: () => scaleDeck({ modes: ['major', 'minor'], kinds: ['degree'], degrees: [4, 5, 7] }) },
+];
+const UNLOCK_AT = 0.8;
+
+// ---------------------------------------------------------------- state
+const custom = Array.isArray(P.cards) && P.cards.length;
+const course = !custom && !P.deck;               // no params: the built-in course, in levels
+const saved = Lab.state && Lab.state.v === 1 ? Lab.state : null;
+const settings = Object.assign({
+  mode: ['mixed', 'answer', 'choice', 'flip'].includes(P.mode) ? P.mode : 'mixed',
+  count: Math.max(3, P.count | 0 || 20),
+  newPerRound: Math.max(1, P.newPerRound | 0 || 8),
+  opened: 0,                                     // course: the highest level the learner opened early
+  reached: 0,                                    // course: the highest level that has been open (they stay open)
+}, saved?.settings || {});
+if (saved?.settings && !saved.settings.v2 && !P.mode) settings.mode = 'mixed';   // decks saved before Mixed existed
+settings.v2 = true;
+let boxes = saved?.boxes || {};          // id -> { b: 0..5, seen, ok, miss, last: round, lastOk }
+let roundNo = saved?.roundNo || 0;
+let deck = [];
+let levelCards = [];                     // course: the cards of each level
+let round = null;                        // { queue: [id], i, results: [{id, ok, how}], requeued: [id] }
+let face = 'front';                      // flip: front|back.  choice: ask|answered.  answer: entry|solved
+let picked = null;                       // choice index picked
+let options = [];                        // choice options (strings)
+let ownKey = false;                      // whether we marked the keyboard
+let entry = [];                          // answer mode: [{letter, acc, played?}]
+let countTok = null;                     // answer mode, count cards: "4#" | "3b" | "0"
+let result = null;                       // answer mode: last check { ok, marks: ['ok'|'bad'], msg }
+let cardMode = null;                     // mixed mode: how the current card is asked ('choice' | 'answer')
+let popOpen = false;                     // the ♭ ♯ popover shows only right after a letter is clicked
+let tries = 0;                           // answer mode: checks on this card
+let playIdx = 0;                         // "now play it": how far along the scale the learner has played
+
+const mastered = (c) => (boxes[c.id]?.b || 0) >= 3;
+// the highest open level: each opens when UNLOCK_AT of the one before is in box 3+, or when opened early
+function topLevel() {
+  let top = 0;
+  while (top < LEVELS.length - 1) {
+    const cs = levelCards[top];
+    if (cs.filter(mastered).length / cs.length < UNLOCK_AT) break;
+    top += 1;
+  }
+  // once open, a level stays open
+  return Math.min(LEVELS.length - 1, Math.max(top, settings.opened || 0, settings.reached || 0));
+}
+function buildDeck() {
+  if (custom) {
+    deck = P.cards.map((c, i) => ({ id: c.id || `c${i}:${plainQ(c.q).slice(0, 40)}`, kind: 'card', ...c, a: String(c.a ?? c.answer),
+      answer: c.answer == null ? null : (Array.isArray(c.answer) ? c.answer : parseNotes(String(c.answer)).map(T.ascii)),
+      order: c.order === false ? false : true }));
+  } else if (course) {
+    if (!levelCards.length) levelCards = LEVELS.map((L, i) => L.cards().map((c) => ({ ...c, level: i })));
+    deck = levelCards.slice(0, topLevel() + 1).flat();
+  } else {
+    deck = scaleDeck(P.deck);
+  }
+}
+const byId = (id) => deck.find((c) => c.id === id);
+const stat = (id) => (boxes[id] ||= { b: 0, seen: 0, ok: 0, miss: 0, last: -1 });
+const hasAnswer = (c) => !!c && (c.input === 'count' ? !!c.token : !!c.answer);
+
+// Leitner: box b is due every 2^(b-1) rounds; low boxes and misses come first. New cards are drip-fed,
+// lowest level first, so the course is learned in order even after jumping ahead.
+function newRound() {
+  buildDeck();
+  roundNo += 1;
+  const seen = deck.filter((c) => boxes[c.id]?.seen);
+  const fresh = shuffle(deck.filter((c) => !boxes[c.id]?.seen)).sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
+  const due = seen.filter((c) => { const s = boxes[c.id]; return s.b <= 1 || roundNo - s.last >= 2 ** (s.b - 1); });
+  const score = (c) => boxes[c.id].b * 10 + Math.random() * 8;
+  // keep room for new cards, but fewer while lots of cards are still shaky
+  const shaky = seen.filter((c) => boxes[c.id].b <= 1).length;
+  const newCap = !seen.length ? settings.count : Math.min(fresh.length, shaky >= settings.count ? 2 : settings.newPerRound);
+  const take = [...due.sort((a, b) => score(a) - score(b))].slice(0, settings.count - newCap);
+  take.push(...fresh.slice(0, settings.count - take.length));
+  if (take.length < Math.min(settings.count, deck.length)) {      // top up with the weakest of the rest
+    const rest = seen.filter((c) => !take.includes(c)).sort((a, b) => score(a) - score(b));
+    take.push(...rest.slice(0, settings.count - take.length));
+  }
+  round = { queue: shuffle(take.map((c) => c.id)), i: 0, results: [], requeued: [] };
+  startCard();
+}
+
+function current() { return round && round.i < round.queue.length ? byId(round.queue[round.i]) : null; }
+
+// in answer mode a card without an answer list falls back to being self-marked
+// Mixed: new and shaky cards are picked from three (recognition); the rest are open answers (recall).
+function mixedModeFor(c) {
+  const s = boxes[c.id];
+  if (!hasAnswer(c) || !s || !s.seen || !s.lastOk) return 'choice';
+  if (s.seen >= 2 && s.miss / s.seen >= 0.5 && s.b < 3) return 'choice';
+  return 'answer';
+}
+const modeFor = (c) => {
+  const m = settings.mode === 'mixed' ? (cardMode || 'choice') : settings.mode;
+  return m === 'answer' && !hasAnswer(c) ? (settings.mode === 'mixed' ? 'choice' : 'flip') : m;
+};
+const startFace = (c) => ({ answer: 'entry', choice: 'ask', flip: 'front' })[modeFor(c)];
+
+function startCard() {
+  cardMode = settings.mode === 'mixed' && current() ? mixedModeFor(current()) : null;
+  face = startFace(current());
+  picked = null;
+  entry = []; countTok = null; result = null; tries = 0; popOpen = false; playIdx = 0;
+  const c = current();
+  if (ownKey) { Lab.setKey(null); ownKey = false; }        // don't leave the last answer marked on the keyboard
+  if (c && modeFor(c) === 'choice') options = makeOptions(c);
+  save();
+  render();
+}
+
+function makeOptions(c) {
+  let traps = [...new Set((c.wrong || []).map(String))].filter((w) => w !== c.a);
+  if (traps.length < 2) {
+    const same = deck.filter((d) => d.id !== c.id && d.kind === c.kind && d.a !== c.a).map((d) => d.a);
+    const any = deck.filter((d) => d.id !== c.id && d.a !== c.a).map((d) => d.a);
+    traps = [...traps, ...shuffle(same.length >= 2 ? same : any)];
+  }
+  traps = [...new Set(traps)];
+  return shuffle([c.a, ...shuffle(traps).slice(0, 2)]);
+}
+
+function reveal() {
+  const c = current();
+  if (!c) return;
+  if (c.key) { Lab.setKey(c.key.tonic, c.key.mode); ownKey = true; save(); }
+}
+
+function grade(ok) {
+  const c = current();
+  if (!c) return;
+  const s = stat(c.id);
+  const firstTime = !round.results.some((r) => r.id === c.id);
+  if (firstTime) {
+    s.seen += 1; s.last = roundNo;
+    if (ok) { s.ok += 1; s.b = Math.min(5, s.b + 1); } else { s.miss += 1; s.b = 1; }
+    // in Mixed, picking the right one of three is recognition: it lifts a card no higher than box 2
+    if (ok && settings.mode === 'mixed' && modeFor(c) === 'choice') s.b = Math.min(s.b, 2);
+    s.lastOk = ok;
+    round.results.push({ id: c.id, ok, how: modeFor(c) });
+  } else if (ok) {
+    round.results.find((r) => r.id === c.id).again = true;
+  }
+  if (!ok && !round.requeued.includes(c.id)) {           // missed cards come back a few cards later, once
+    round.requeued.push(c.id);
+    round.queue.splice(Math.min(round.queue.length, round.i + 4), 0, c.id);
+  }
+}
+
+function next() {
+  round.i += 1;
+  if (round.i >= round.queue.length) finishRound();
+  else startCard();
+}
+
+function finishRound() {
+  if (ownKey) { Lab.setKey(null); ownKey = false; }
+  const res = round.results;
+  const right = res.filter((r) => r.ok).length;
+  const missed = res.filter((r) => !r.ok).map((r) => byId(r.id)).filter(Boolean);
+  const strong = deck.filter((c) => (boxes[c.id]?.b || 0) >= 4).length;
+  const lines = missed.map((c) => {
+    const r = round.results.find((x) => x.id === c.id);
+    return `- ${plainQ(c.q)} → ${c.a}${settings.mode === 'mixed' ? ` (${r.how === 'choice' ? 'picked from 3' : 'open answer'})` : ''}${r.again ? ' (got it on the second pass)' : ''}`;
+  });
+  const asked = settings.mode === 'mixed'
+    ? `mixed: ${res.filter((r) => r.how === 'choice').length} picked from 3, ${res.filter((r) => r.how === 'answer').length} open answers`
+    : null;
+  let opened = '';
+  if (course) {
+    const top = topLevel();
+    if (top > (settings.reached || 0)) opened = `\nLevel ${top + 1} is open: ${LEVELS[top].name}.`;
+    settings.reached = Math.max(settings.reached || 0, top);
+  }
+  Lab.report(`**Flashcards: ${title()}, round ${roundNo} (${asked || ({ answer: 'answers entered and checked', choice: 'pick one of three', flip: 'flip, self-marked' })[settings.mode]}).** `
+    + `${right}/${res.length} right first time. Deck: ${strong}/${deck.length} cards in box 4+.`
+    + (course ? ` Levels: ${LEVELS.map((L, i) => `${i + 1} ${Math.round(100 * levelCards[i].filter(mastered).length / levelCards[i].length)}%`).join(', ')} (box 3+).` : '')
+    + opened
+    + (lines.length ? `\nMissed:\n${lines.join('\n')}` : ''));
+  round.done = true;
+  save();
+  render();
+}
+
+function save() {
+  Lab.saveState({ v: 1, settings, boxes, roundNo, round, face, picked, options, entry, countTok, result, tries, ownKey, cardMode, playIdx });
+}
+
+// ---------------------------------------------------------------- view
+const app = document.getElementById('app');
+function staffSvg(c) { return c.staff ? Lab.staff({ width: 380, ...c.staff }) : ''; }
+
+const title = () => P.title || (course ? 'Scales & keys' : 'Flashcards');
+function head() {
+  const done = round ? round.i : 0, total = round ? round.queue.length : 0;
+  const right = round ? round.results.filter((r) => r.ok).length : 0;
+  const wrong = round ? round.results.filter((r) => !r.ok).length : 0;
+  return `
+    <div class="head">
+      <h2>${esc(title())}${course ? ` <span class="lvl">level ${topLevel() + 1} of ${LEVELS.length}</span>` : ''}</h2>
+      <div class="seg" role="group" aria-label="Flavour">
+        ${[['mixed', 'Mixed'], ['answer', 'Answer'], ['choice', 'Pick 1 of 3'], ['flip', 'Flip']].map(([m, l]) =>
+          `<button data-mode="${m}" class="${settings.mode === m ? 'on' : ''}">${l}</button>`).join('')}
+      </div>
+    </div>
+    <div class="progress"><span>Round ${roundNo} · ${Math.min(done + (round?.done ? 0 : 1), total)} / ${total}</span>
+      <div class="bar"><i style="width:${total ? (100 * done) / total : 0}%"></i></div>
+      <span class="score"><b>${right}</b> right · <s>${wrong}</s> missed</span></div>`;
+}
+
+function deckPanel() {
+  const unseen = deck.filter((c) => !boxes[c.id]?.seen).length;
+  const round = `<label><span class="k">Round</span> <select id="count">${[10, 20, 30, 50].map((n) => `<option ${n === settings.count ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <button class="ghost" id="reset" title="Forget every card's history">Reset progress</button>`;
+  if (!course) {
+    return `<details class="deck"${settingsOpen ? ' open' : ''}><summary>${deck.length} cards · ${unseen} new</summary><div class="opts">${round}</div></details>`;
+  }
+  const top = topLevel();
+  const rows = LEVELS.map((L, i) => {
+    const cs = levelCards[i];
+    const pct = Math.round((100 * cs.filter(mastered).length) / cs.length);
+    const state = i < top ? 'done' : i === top ? 'cur' : 'locked';
+    return `<div class="level ${state}"><span class="n">${i + 1}</span><span class="nm"><b>${esc(L.name)}</b><small>${esc(L.about)}</small></span>
+      <span class="meter" title="${pct}% of ${cs.length} cards in box 3+"><i style="width:${pct}%"></i></span><span class="pct">${pct}%</span>
+      ${state === 'locked' ? `<button class="ghost" data-open="${i}" title="Start this level now">Open early</button>` : `<span class="st">${state === 'done' ? '✓' : 'learning'}</span>`}</div>`;
+  }).join('');
+  return `<details class="deck"${settingsOpen ? ' open' : ''}><summary>Level ${top + 1}: ${esc(LEVELS[top].name)} · ${deck.length} cards in play · ${unseen} new</summary>
+    <div class="levels">${rows}</div>
+    <div class="opts"><span class="k">A level opens when ${Math.round(UNLOCK_AT * 100)}% of the one before is in box 3.</span>${round}</div></details>`;
+}
+let settingsOpen = false;
+
+function render() {
+  const c = current();
+  let body;
+  if (!deck.length) {
+    body = `<div class="stagecard"><div class="note">No cards match. Open the deck settings below and tick more.</div></div>`;
+  } else if (!round || round.done) {
+    const res = round?.results || [];
+    const right = res.filter((r) => r.ok).length;
+    const missed = res.filter((r) => !r.ok).map((r) => byId(r.id)).filter(Boolean);
+    body = `<div class="stagecard done"><div class="qcard">
+      ${round ? `<div class="q">${right} / ${res.length} right first time</div>
+        ${missed.length ? `<div class="note">To look at again:</div><ul>${missed.map((m) => `<li>${htmlQ(m.q)} <b>${esc(m.a)}</b></li>`).join('')}</ul>` : '<div class="note">Clean round.</div>'}
+        <div class="tap">The results are in the chat.</div>` : `<div class="q">${deck.length} cards ready</div><div class="note">Each round mixes cards you're still learning with a few new ones.</div>`}
+      </div><div class="controls"><button class="primary" id="go">${round ? 'Next round' : 'Start'}</button></div>
+      <div class="keys">Enter to start</div></div>`;
+  } else if (modeFor(c) === 'answer') {
+    const s = boxes[c.id];
+    const solved = face === 'solved';
+    body = `<div class="stagecard">
+      <div class="qcard"><span class="tag">${esc(KIND_TAG[c.kind] || '')}</span><span class="box">${s?.seen ? `box ${s.b}` : 'new'}</span>
+        <div class="q">${htmlQ(c.q)}</div>${c.how ? `<div class="note">${esc(c.how)}</div>` : ''}</div>
+      <div class="slots" id="slots"></div>
+      <div class="feedback" id="feedback"></div>
+      ${solved ? `<div class="after">${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${staffSvg(c)}${playItHtml(c)}</div>
+        <div class="controls"><button class="primary" id="next">Next →</button>${c.play ? '<button id="hear">▶ Hear it</button>' : ''}</div>
+        <div class="keys">Enter: next · Space: hear it</div>`
+      : c.input === 'count' ? `<div class="pad counts">
+          <div class="grp"><button data-count="0" class="zero">none</button></div>
+          <div class="grp">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-count="${n}#">${n}♯</button>`).join('')}</div>
+          <div class="grp">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-count="${n}b">${n}♭</button>`).join('')}</div>
+        </div>
+        <div class="typed"><input id="typed" autocomplete="off" spellcheck="false" placeholder="or type: 3b, 4#, 0" aria-label="Type the answer">
+          <button class="primary" id="check">Check</button>${result && !result.ok ? '<button id="show">Show answer</button>' : ''}</div>
+        <div class="keys">Click the number of sharps or flats · or type it · Enter: check</div>`
+      : `<div class="pad">
+          <div class="grp letters">${T.LETTERS.map((l) => `<span class="lk" data-l="${l}"><span class="pop"><button data-acc="-1" tabindex="-1" title="flat (twice for 𝄫)">♭</button><button data-acc="1" tabindex="-1" title="sharp (twice for 𝄪)">♯</button></span><button class="let" data-letter="${l}">${l}</button></span>`).join('')}</div>
+          <div class="grp"><button id="undo" title="Backspace">⌫</button><button id="clear" title="Esc">Clear</button></div>
+        </div>
+        <div class="typed"><input id="typed" autocomplete="off" spellcheck="false" placeholder="or type: Eb F G…" aria-label="Type the answer">
+          <button class="primary" id="check">Check</button>${result && !result.ok ? '<button id="show">Show answer</button>' : ''}</div>
+        <div class="keys">Click a letter, then ♭ or ♯ beside it · or type, or play the notes · Enter: check</div>`}
+    </div>`;
+  } else if (modeFor(c) === 'flip') {
+    const s = boxes[c.id];
+    body = `<div class="stagecard">
+      <div class="card ${face === 'back' ? 'turned' : ''}" id="card">
+        <div class="face front"><span class="tag">${esc(KIND_TAG[c.kind] || '')}</span><span class="box">${s?.seen ? `box ${s.b}` : 'new'}</span>
+          <div class="q">${htmlQ(c.q)}</div><div class="tap">Click or press Enter to turn</div></div>
+        <div class="face back"><span class="tag">${esc(plainQ(c.q))}</span>
+          <div class="a">${esc(c.a)}</div>${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${face === 'back' ? staffSvg(c) + playItHtml(c) : ''}</div>
+      </div>
+      <div class="controls">${face === 'front'
+        ? '<button class="primary" id="turn">Turn</button>'
+        : `<button id="miss">✗ Missed</button><button class="primary" id="got">✓ Got it</button>${c.play ? '<button id="hear">▶ Hear it</button>' : ''}`}</div>
+      <div class="keys">${face === 'front' ? 'Enter: turn' : '1: missed · 2 or Enter: got it · Space: hear it'}</div></div>`;
+  } else {
+    const s = boxes[c.id];
+    const answered = face === 'answered';
+    const ok = answered && options[picked] === c.a;
+    body = `<div class="stagecard">
+      <div class="qcard"><span class="tag">${esc(KIND_TAG[c.kind] || '')}</span><span class="box">${s?.seen ? `box ${s.b}` : 'new'}</span><div class="q">${htmlQ(c.q)}</div></div>
+      <div class="choices">${options.map((o, i) => `<button class="choice ${answered && o === c.a ? 'right' : ''} ${answered && i === picked && !ok ? 'wrong' : ''}"
+        data-i="${i}" ${answered ? 'disabled' : ''}><kbd>${i + 1}</kbd>${esc(o)}</button>`).join('')}</div>
+      <div class="after">${answered ? `<div class="verdict ${ok ? 'ok' : 'bad'}">${ok ? '✓ Right' : `✗ It's ${esc(c.a)}`}</div>
+        ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${staffSvg(c)}${playItHtml(c)}` : ''}</div>
+      <div class="controls">${answered ? `<button class="primary" id="next">Next →</button>${c.play ? '<button id="hear">▶ Hear it</button>' : ''}` : ''}</div>
+      <div class="keys">${answered ? 'Enter: next · Space: hear it' : '1 · 2 · 3 to pick'}</div></div>`;
+  }
+  app.innerHTML = head() + body + deckPanel();
+  bind();
+  if (c && modeFor(c) === 'answer' && round && !round.done) renderEntry(true);
+}
+
+function bind() {
+  const on = (sel, fn) => app.querySelectorAll(sel).forEach((el) => { el.onclick = fn; });
+  on('[data-mode]', (e) => setMode(e.currentTarget.dataset.mode));
+  on('#go', () => newRound());
+  on('#turn', turn);
+  on('#card', () => { if (face === 'front') turn(); });
+  on('#got', () => selfGrade(true));
+  on('#miss', () => selfGrade(false));
+  on('#hear', hear);
+  on('#next', () => next());
+  on('.choice', (e) => choose(Number(e.currentTarget.dataset.i)));
+  on('[data-letter]', (e) => { popOpen = true; addNote({ letter: e.currentTarget.dataset.letter, acc: 0 }); });
+  on('[data-acc]', (e) => bend(Number(e.currentTarget.dataset.acc)));
+  on('[data-count]', (e) => { if (face !== 'entry') return; countTok = e.currentTarget.dataset.count; check(); });
+  on('[data-open]', (e) => { settings.opened = Math.max(settings.opened || 0, Number(e.currentTarget.dataset.open)); settingsOpen = true; rebuild(); });
+  on('#undo', undo);
+  on('#clear', clearEntry);
+  on('#check', check);
+  on('#show', showAnswer);
+  const typed = app.querySelector('#typed');
+  if (typed) {
+    typed.value = current()?.input === 'count' ? '' : entryText();
+    typed.oninput = () => {
+      if (current()?.input === 'count') countTok = parseCount(typed.value);
+      else entry = parseNotes(typed.value);
+      result = null; popOpen = false; renderEntry(false);
+    };
+    typed.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); check(); }
+      else if (e.key === 'Escape') { e.preventDefault(); clearEntry(); }
+    };
+  }
+  const det = app.querySelector('details.deck');
+  if (det) det.ontoggle = () => { settingsOpen = det.open; };
+  const ct = app.querySelector('#count'); if (ct) ct.onchange = () => { settings.count = Number(ct.value); save(); };
+  on('#reset', () => { boxes = {}; roundNo = 0; round = null; settings.opened = 0; settings.reached = 0; buildDeck(); save(); render(); });
+}
+
+// levels changed: the round in progress keeps going (its cards are all still in the deck)
+function rebuild() {
+  buildDeck();
+  save();
+  render();
+}
+
+// ---------------------------------------------------------------- answer mode
+// "Eb F G Ab", "eb,f,g,ab", "EbFGAb", "F# C#", "Bbb", "Fx", "E♭" -> [{letter, acc}]. After a letter, b/♭ is a flat.
+function parseNotes(text) {
+  const out = [];
+  const re = /([A-Ga-g])((?:bb|b|##|#|x|♭♭|♭|♯♯|♯|𝄫|𝄪|♮)?)/gu;
+  let m;
+  while ((m = re.exec(text))) {
+    const a = m[2];
+    const acc = { '': 0, '♮': 0, b: -1, '♭': -1, bb: -2, '♭♭': -2, '𝄫': -2, '#': 1, '♯': 1, '##': 2, '♯♯': 2, x: 2, '𝄪': 2 }[a] ?? 0;
+    out.push({ letter: m[1].toUpperCase(), acc });
+  }
+  return out;
+}
+const entryText = () => entry.map(T.ascii).join(' ');
+const same = (a, b) => a.letter === b.letter && a.acc === b.acc;
+const pcOfNote = (n) => T.pc(n);
+const answerNotes = (c) => c.answer.map((x) => T.parse(x));
+
+function renderEntry(keepInput) {
+  const c = current();
+  const box = app.querySelector('#slots');
+  if (!c || !box) return;
+  if (c.input === 'count') {
+    const mark = result ? (result.ok ? 'ok' : 'bad') : '';
+    box.innerHTML = countTok != null ? `<span class="slot ${mark}">${tokenPretty(countTok)}</span>` : '<span class="slot empty cur"></span>';
+    app.querySelectorAll('[data-count]').forEach((b) => b.classList.toggle('sel', b.dataset.count === countTok));
+    const fb = app.querySelector('#feedback');
+    if (fb) fb.innerHTML = result ? `<span class="verdict ${result.ok ? 'ok' : 'bad'}">${result.msg}</span>` : '';
+    return;
+  }
+  const want = c.slots || null;
+  const n = Math.max(entry.length, want || 0);
+  const marks = result?.marks || [];
+  const cells = [];
+  for (let i = 0; i < n; i++) {
+    const e = entry[i];
+    if (!e) { cells.push(`<span class="slot empty ${i === entry.length ? 'cur' : ''}"></span>`); continue; }
+    cells.push(`<span class="slot ${marks[i] || ''}">${noteName(e)}${e.played ? '<span class="pl" title="played: checked by pitch">♪</span>' : ''}${
+      result && !result.ok && marks[i] === 'bad' && result.fix?.[i] ? `<small>${esc(result.fix[i])}</small>` : ''}</span>`);
+  }
+  if (!n) cells.push(face === 'solved' ? '<span class="none">(nothing)</span>' : '<span class="slot empty cur"></span>');
+  box.innerHTML = cells.join('');
+  const fb = app.querySelector('#feedback');
+  if (fb) fb.innerHTML = result ? `<span class="verdict ${result.ok ? 'ok' : 'bad'}">${result.msg}</span>` : '';
+  const typed = app.querySelector('#typed');
+  if (typed && !keepInput && document.activeElement !== typed) typed.value = entryText();
+  if (typed && keepInput) typed.value = entryText();
+  const last = face === 'entry' ? entry[entry.length - 1] : null;
+  app.querySelectorAll('.lk').forEach((el) => {
+    const cur = !!last && el.dataset.l === last.letter && popOpen;
+    el.classList.toggle('cur', cur);
+    el.classList.toggle('on', cur);
+    el.querySelector('.let').textContent = cur ? noteName(last) : el.dataset.l;
+  });
+}
+function edited() { result = result?.ok ? result : null; save(); renderEntry(true); }
+// Answers of a known length (a scale, one note) rotate: once full, a new note pushes out the oldest,
+// so for one note it just replaces it. Signatures don't: their length is part of the question.
+// The octave at the end of a scale is skipped rather than pushing out the tonic.
+const capacity = (c) => (c.order === 'soft' || c.order === false ? null : c.slots || c.answer?.length || null);
+function makeRoom(c, pc) {
+  const cap = capacity(c);
+  if (!cap || entry.length < cap) return true;
+  if (cap > 1 && pcOfNote(entry[0]) === pc) return false;
+  entry.shift();
+  return true;
+}
+function addNote(n) {
+  if (face !== 'entry') return;
+  if (makeRoom(current(), pcOfNote(n))) entry.push(n);
+  edited();
+}
+function bend(d) {
+  if (face !== 'entry' || !entry.length) return;
+  const last = entry[entry.length - 1];
+  const acc = d === 0 ? 0 : Math.max(-2, Math.min(2, last.acc + d));
+  entry[entry.length - 1] = { letter: last.letter, acc };     // a typed spelling now, not a played pitch
+  edited();
+}
+function undo() { if (face !== 'entry') return; entry.pop(); popOpen = false; edited(); }
+function clearEntry() { if (face !== 'entry') return; entry = []; countTok = null; result = null; popOpen = false; save(); renderEntry(true); }
+
+// Played notes: spelled to match the expected note when the pitch is right (so they're checked by pitch),
+// otherwise spelled the way the key leans.
+const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+let heldNow = new Set();
+Lab.onNotes((midis) => {
+  const ons = midis.filter((m) => !heldNow.has(m)).sort((a, b) => a - b);
+  heldNow = new Set(midis);
+  const c = current();
+  if (!ons.length || !c) return;
+  if (playItOpen(c)) { for (const m of ons) playItStep(c, T.mod(m, 12)); return; }
+  if (face !== 'entry' || modeFor(c) !== 'answer' || c.input === 'count') return;
+  for (const m of ons) {
+    const pc = T.mod(m, 12);
+    if (!makeRoom(c, pc)) continue;
+    const want = answerNotes(c);
+    const match = c.order !== false && c.order !== 'soft'
+      ? (want[entry.length] && pcOfNote(want[entry.length]) === pc ? want[entry.length] : null)
+      : want.find((w) => pcOfNote(w) === pc && !entry.some((e) => same(e, w)));
+    const n = match || T.parse(((c.dir ?? 0) < 0 ? FLAT_NAMES : SHARP_NAMES)[pc]);
+    entry.push({ letter: n.letter, acc: n.acc, played: true });
+    popOpen = false;
+  }
+  edited();
+});
+
+// "4#", "4 sharps", "4s", "3b", "3 flats", "3f", "0", "none" -> token
+function parseCount(text) {
+  const t = text.trim().toLowerCase();
+  if (/^(0|none|no|zero)\b/.test(t)) return '0';
+  const m = /^([1-7])\s*(#|♯|s|sharps?|b|♭|f|flats?)?/.exec(t);
+  if (!m || !m[2]) return null;
+  return m[1] + (/^(#|♯|s)/.test(m[2]) ? '#' : 'b');
+}
+function checkCount(c) {
+  if (countTok == null) return;
+  const ok = countTok === c.token;
+  const g = tokenSig(countTok), w = tokenSig(c.token);
+  const msg = ok ? '✓ Right'
+    : g.sharps + g.flats === w.sharps + w.flats ? '✗ Right number, but the other kind.'
+    : (g.sharps && w.flats) || (g.flats && w.sharps) ? '✗ Not quite: and it\'s the other kind.'
+    : '✗ Not quite.';
+  tries += 1;
+  result = { ok, marks: [], msg };
+  if (tries === 1 || ok) grade(ok);
+  if (ok) { face = 'solved'; reveal(); }
+  save();
+  render();
+}
+
+// "Now play it": after a scale card, play the scale up an octave (pitch only, any octave) to get it into the hands.
+const playItOpen = (c) => c.kind === 'notes' && Array.isArray(c.play) && ['solved', 'answered', 'back'].includes(face);
+function playItHtml(c) {
+  if (c.kind !== 'notes' || !Array.isArray(c.play)) return '';
+  const n = c.play.length;
+  const done = playIdx >= n;
+  const dots = c.play.map((p, i) => `<i class="${i < playIdx ? 'hit' : ''}"></i>`).join('');
+  return `<div class="playit ${done ? 'done' : ''}" id="playit">${done ? '✓ Played it: that\'s the shape of ' + esc(keyName(c.key.tonic, c.key.mode))
+    : '🎹 Now play it, up an octave from the tonic'}<span class="dots">${dots}</span></div>`;
+}
+function playItStep(c, pc) {
+  const want = c.play.map((p) => T.pc(T.parse(p.replace(/-?\d+$/, ''))));
+  if (playIdx >= want.length) return;
+  if (pc === want[playIdx]) playIdx += 1;
+  else playIdx = pc === want[0] ? 1 : 0;
+  save();
+  const el = app.querySelector('#playit');
+  if (el) el.outerHTML = playItHtml(c);
+}
+
+function check() {
+  const c = current();
+  if (!c || face !== 'entry') return;
+  if (c.input === 'count') return checkCount(c);
+  const want = answerNotes(c);
+  let got = entry.slice();
+  // a scale written up to the octave is fine
+  if (c.slots && got.length === want.length + 1 && same(got[got.length - 1], got[0])) got = got.slice(0, -1);
+  const marks = [];
+  const fix = [];
+  let msg;
+  let ok;
+  if (c.order === false || c.order === 'soft') {
+    got.forEach((g, i) => { marks[i] = want.some((w) => same(w, g)) ? 'ok' : 'bad'; });
+    const setOk = got.length === want.length && marks.every((m) => m === 'ok') && new Set(got.map(T.ascii)).size === got.length;
+    const inOrder = setOk && got.every((g, i) => same(g, want[i]));
+    ok = setOk;
+    msg = !setOk
+      ? (got.length < want.length ? '✗ Not quite: there are more.' : got.length > want.length ? '✗ Not quite: there are fewer.' : '✗ Not quite: the red ones are wrong.')
+      : inOrder || c.order === false ? '✓ Right' : `✓ Right notes. The order they're written in: ${want.map(noteName).join(' ')}`;
+  } else {
+    let enh = 0;
+    for (let i = 0; i < Math.max(got.length, want.length); i++) {
+      const g = got[i], w = want[i];
+      if (!g) continue;
+      if (w && same(g, w)) marks[i] = 'ok';
+      else {
+        marks[i] = 'bad';
+        if (w && pcOfNote(g) === pcOfNote(w)) { enh += 1; fix[i] = 'spelling'; }
+      }
+    }
+    ok = got.length === want.length && marks.every((m) => m === 'ok');
+    msg = ok ? '✓ Right'
+      : got.length < want.length ? `✗ Not quite: ${got.length} of ${want.length} note${want.length > 1 ? 's' : ''}${marks.includes('bad') ? ', and the red ones are wrong' : ''}.`
+      : enh ? (want.length > 1 ? `✗ Right pitch${enh > 1 ? 'es' : ''}, wrong spelling (marked): each letter once, in order.` : '✗ Right pitch, wrong spelling.')
+      : got.length > want.length ? `✗ That's ${got.length} notes; it needs ${want.length}.` : '✗ Not quite: the red ones are wrong.';
+  }
+  tries += 1;
+  result = { ok, marks, fix, msg };
+  const typing = document.activeElement?.id === 'typed';
+  if (tries === 1 || ok) grade(ok);
+  if (ok) {
+    face = 'solved';
+    reveal();
+    save();
+    render();
+  } else {
+    save();
+    render();
+    if (typing) { const t = app.querySelector('#typed'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  }
+}
+function showAnswer() {
+  const c = current();
+  if (!c || face !== 'entry') return;
+  if (!tries) grade(false);
+  if (c.input === 'count') countTok = c.token;
+  else entry = answerNotes(c).map((n) => ({ letter: n.letter, acc: n.acc }));
+  result = { ok: false, marks: entry.map(() => ''), msg: `The answer: ${c.a}` };
+  face = 'solved';
+  reveal();
+  save();
+  render();
+}
+
+function setMode(m) {
+  if (settings.mode === m) return;
+  settings.mode = m;
+  if (round && !round.done) startCard(); else { save(); render(); }
+}
+
+function turn() { if (face !== 'front') return; face = 'back'; reveal(); save(); render(); }
+function selfGrade(ok) { if (face !== 'back') return; grade(ok); next(); }
+const AUTO_NEXT_MS = 2500;   // after a right pick, time to take in the answer before moving on (Enter skips it)
+function choose(i) {
+  if (face !== 'ask' || !options[i]) return;
+  picked = i;
+  face = 'answered';
+  const ok = options[i] === current().a;
+  grade(ok);
+  reveal();
+  save();
+  render();
+  if (ok) { const at = round.i; setTimeout(() => { if (round && round.i === at && face === 'answered') next(); }, AUTO_NEXT_MS); }
+}
+function hear() {
+  const c = current();
+  if (c?.play && (face === 'back' || face === 'answered' || face === 'solved')) Lab.play(c.play, { arp: c.play.length > 1 && c.arp !== false });
+}
+
+// Enter (next), Space (hear) and MIDI-mapped controls arrive as actions; digits are ours.
+Lab.onAction((a) => {
+  if (a === 'hear') return hear();
+  if (a === 'undo') return undo();
+  if (a === 'clear') return clearEntry();
+  if (a !== 'next') return;
+  if (!deck.length) return;
+  if (!round || round.done) return newRound();
+  if (face === 'entry') check();
+  else if (face === 'solved') next();
+  else if (face === 'front') turn();
+  else if (face === 'back') selfGrade(true);
+  else if (face === 'answered') next();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || !/^Digit[1-3]$/.test(e.code)) return;
+  const n = Number(e.code.slice(5));
+  if (!round || round.done) return;
+  if (modeFor(current()) === 'choice') choose(n - 1);
+  else if (modeFor(current()) === 'flip' && face === 'back' && n <= 2) selfGrade(n === 2);
+});
+
+// ---------------------------------------------------------------- start / resume
+buildDeck();
+if (saved?.round && !saved.round.done && saved.round.queue?.every((id) => byId(id))) {
+  round = saved.round;
+  cardMode = settings.mode === 'mixed' ? (saved.cardMode || mixedModeFor(current())) : null;
+  const m = modeFor(current());
+  const fits = { answer: ['entry', 'solved'], choice: ['ask', 'answered'], flip: ['front', 'back'] }[m];
+  face = fits.includes(saved.face) ? saved.face : startFace(current());
+  picked = saved.picked ?? null;
+  options = saved.options?.length ? saved.options : [];
+  entry = Array.isArray(saved.entry) ? saved.entry : [];
+  countTok = saved.countTok ?? null;
+  playIdx = saved.playIdx || 0;
+  result = saved.result || null;
+  tries = saved.tries || 0;
+  if (m === 'choice' && !options.length) { face = 'ask'; options = makeOptions(current()); }
+  if (face === 'answered' || face === 'back' || face === 'solved') reveal();
+  else if (saved.ownKey) Lab.setKey(null);    // the last card's key is still marked from before the reload
+  render();
+} else {
+  if (saved?.round?.done) round = saved.round;
+  if (saved?.ownKey) Lab.setKey(null);
+  render();
+}
+</script>
+</body>
+</html>

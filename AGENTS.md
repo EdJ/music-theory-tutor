@@ -49,6 +49,7 @@ Block types and the scene SDK are documented in `app/README.md`. In short:
   - Save progress with `Lab.saveState` and read it back from `Lab.state`.
   - Draw notation with `Lab.staff({sharps, flats, notes})`.
   - Opening a scene: `{"type":"stage","scene":"<name>","params":{…}}`
+  - **Flashcards.** For memorization drills, use flashcards rather than asking the questions one by one in chat. The Flashcards tab already holds the Scales & keys course, in levels; point the learner to it. For anything narrower or different, send a set: `{"type":"stage","scene":"flashcards","params":{"title":"…","deck":{…}}}` for a slice of the scale generator (keys, modes, kinds, degrees), or `"cards":[{q, a, answer, wrong, …}]` for your own (fields are in the comment at the top of `app/scenes/flashcards.html`). It opens in the Flashcards tab and stays in its picker. Round summaries, with what was picked from three and what was answered openly, arrive as `lab` messages.
 - **Where scenes go:**
   - Reusable scenes go in `app/scenes/` and can be committed.
   - Scenes for one learner or one lesson go in `$THEORY_LAB_SCENES` and are never committed. They're served under the same `/scenes/` path.

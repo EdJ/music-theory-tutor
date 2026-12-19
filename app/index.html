@@ -36,6 +36,7 @@
         <button type="button" role="tab" data-tab="chord" class="active">Chord builder</button>
         <button type="button" role="tab" data-tab="key">Key explorer</button>
         <button type="button" role="tab" data-tab="composer">Composer</button>
+        <button type="button" role="tab" data-tab="flashcards">Flashcards</button>
         <button type="button" role="tab" data-tab="glossary">Glossary</button>
       </nav>
 
@@ -45,6 +46,11 @@
 
       <section class="panel" id="tab-composer" role="tabpanel" hidden>
         <div id="composer"></div>
+      </section>
+
+      <section class="panel" id="tab-flashcards" role="tabpanel" hidden>
+        <div class="fc-bar"><select id="fc-set" aria-label="Flashcard set"></select><span class="fc-hint">Sets from Claude appear here too.</span></div>
+        <div id="flashcards"></div>
       </section>
 
       <section class="panel" id="tab-glossary" role="tabpanel" hidden>

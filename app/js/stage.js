@@ -9,6 +9,7 @@
 import * as T from './theory.js';
 
 const SCENE_RE = /^[a-z0-9-]+$/;
+const OWN_TAB = new Set(['flashcards']); // scenes with a tab of their own stay out of the Stage picker
 const LAST_KEY = 'stage.last';
 const MAX_STATE = 200_000;
 
@@ -128,7 +129,8 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
   async function loadScenes() {
     try {
       const { scenes } = await (await fetch('/api/scenes', { cache: 'no-store' })).json();
-      picker.replaceChildren(new Option('Open a scene…', ''), ...scenes.map((s) => new Option(s.title, s.name)));
+      picker.replaceChildren(new Option('Open a scene…', ''), ...scenes
+        .filter((s) => !OWN_TAB.has(s.name)).map((s) => new Option(s.title, s.name)));
       picker.value = currentScene;
     } catch { /* server without the API: picker stays empty */ }
   }
