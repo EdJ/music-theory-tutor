@@ -24,13 +24,27 @@
   button:hover { border-color: var(--muted); }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
   button.playing { outline: 2px solid var(--accent); }
+  .head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .views { margin-left: auto; display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .views button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 3px 10px; }
+  .views button.on { background: var(--soft); color: var(--ink); font-weight: 600; }
+  .stack { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .col { display: flex; flex-direction: column; align-items: stretch; min-width: 54px; border: 1px solid var(--accent-line); border-radius: 8px; background: var(--soft); overflow: hidden; }
+  .col .nm { text-align: center; font-weight: 600; padding: 3px 6px; border-bottom: 1px solid var(--accent-line); }
+  .col .nt { text-align: center; font-variant-numeric: tabular-nums; padding: 2px 6px; }
+  .col .nt.bass { color: var(--muted); border-top: 1px dashed var(--line); }
+  .col .nt .o { color: var(--muted); font-size: 11px; }
+  .stack .arrow { align-self: center; }
+  .staffbox { margin-bottom: 8px; }
+  .staffbox svg { width: 100%; max-width: 640px; height: auto; display: block; }
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <script src="lab.js"></script>
 <script>
-/* params: { title, prompt, showNotes (default true), items: [{ label, chords: [{ name, notes:["G2","F3","B3","D4"] }, ...] }] }
+/* params: { title, prompt, showNotes (default true), view ('line' | 'stack' | 'staff'; the learner can switch),
+ *           sharps, flats (key signature for the staff view), items: [{ label, chords: [{ name, notes:["G2","F3","B3","D4"] }, ...] }] }
  * Voice buttons play voice i through every chord in turn (voices are listed bottom to top). */
 const T = Lab.theory;
 const P = Lab.params;
@@ -44,6 +58,22 @@ const DEFAULT = {
 };
 const ex = P.items ? P : DEFAULT;
 const showNotes = ex.showNotes !== false;
+const VIEWS = [['line', 'Line'], ['stack', 'Stacked'], ['staff', 'Staff']];
+let view = (Lab.state && Lab.state.view) || ex.view || 'line';
+const octOf = (p) => (/(-?\d)$/.exec(p) || [])[1] || '';
+function chordsView(it) {
+  if (!showNotes) view = 'line';
+  if (view === 'staff') {
+    const width = Math.max(300, 90 + it.chords.length * 78);
+    return `<div class="staffbox">${Lab.grandStaff({ sharps: ex.sharps || 0, flats: ex.flats || 0, width, chords: it.chords.map((c) => ({ notes: c.notes, label: c.name })) })}</div>`;
+  }
+  if (view === 'stack') {
+    return `<div class="stack">${it.chords.map((c) => `<div class="col"><div class="nm">${c.name}</div>${
+      c.notes.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => `<div class="nt${i === 0 ? ' bass' : ''}">${pretty(p)}<span class="o">${octOf(p)}</span></div>`).join('')
+    }</div>`).join('<span class="arrow">→</span>')}</div>`;
+  }
+  return `<div class="chords">${it.chords.map((c) => `<span class="chord">${c.name}${showNotes ? `<small>${c.notes.map(pretty).join(' ')}</small>` : ''}</span>`).join('<span class="arrow">→</span>')}</div>`;
+}
 const pretty = (p) => { const m = /^([A-G](?:bb|b|#|x)?)(-?\d)$/.exec(p); return m ? T.pretty(T.parse(m[1])) : p; };
 const voiceNames = (n) => (n === 4 ? ['Bass', 'Voice 2', 'Voice 3', 'Top'] : Array.from({ length: n }, (_, i) => (i === 0 ? 'Bass' : i === n - 1 ? 'Top' : `Voice ${i + 1}`)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,14 +97,15 @@ async function playVoice(chords, i) {
 
 function render() {
   const app = document.getElementById('app');
-  app.innerHTML = `<h2>${ex.title || 'Progressions'}</h2>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}<div class="items"></div>`;
+  const viewBtns = showNotes ? `<span class="views">${VIEWS.map(([v, l]) => `<button data-view="${v}" class="${v === view ? 'on' : ''}">${l}</button>`).join('')}</span>` : '';
+  app.innerHTML = `<div class="head"><h2>${ex.title || 'Progressions'}</h2>${viewBtns}</div>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}<div class="items"></div>`;
   const box = app.querySelector('.items');
   ex.items.forEach((it) => {
     const d = document.createElement('div');
     d.className = 'item';
-    const chordsHtml = it.chords.map((c) => `<span class="chord">${c.name}${showNotes ? `<small>${c.notes.map(pretty).join(' ')}</small>` : ''}</span>`).join('<span class="arrow">→</span>');
+    const chordsHtml = chordsView(it);
     const nv = Math.max(...it.chords.map((c) => c.notes.length));
-    d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}<div class="chords">${chordsHtml}</div>
+    d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}${chordsHtml}
       <div class="row"><button class="primary" data-a="play">▶ Play</button><button data-a="arp">▶ Slowly, note by note</button></div>
       <div class="row"><span class="k">Follow one voice:</span>${voiceNames(nv).map((v, i) => `<button data-v="${i}">${v}</button>`).join('')}</div>`;
     d.querySelectorAll('button').forEach((b) => {
@@ -87,6 +118,9 @@ function render() {
       };
     });
     box.append(d);
+  });
+  app.querySelectorAll('[data-view]').forEach((b) => {
+    b.onclick = () => { view = b.dataset.view; Lab.saveState({ ...(Lab.state || {}), view }); render(); };
   });
 }
 Lab.onAction((a) => { if (a === 'hear') document.querySelector('[data-a="play"]')?.click(); });

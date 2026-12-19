@@ -18,6 +18,7 @@
  *   Lab.params                                   object passed when the scene was opened
  *   Lab.theory                                   small spelling helpers (see below)
  *   Lab.staff({sharps, flats, notes, ...})        SVG string: treble staff with key signature + notes (see staff())
+ *   Lab.grandStaff({sharps, flats, chords, ...})  SVG string: grand staff, one chord per bar (see grandStaff())
  */
 (function () {
   const send = (msg) => parent.postMessage({ lab: true, ...msg }, '*');
@@ -143,6 +144,78 @@
     return `<svg class="staff" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Staff">${out.join('')}</svg>`;
   }
 
+  /* grandStaff({ sharps, flats, chords, width, split })
+   *   chords: [{ notes:["C3","E4","G4"], label:"C" }, ...] drawn as whole-note chords, one per bar.
+   *   The lowest note of each chord always goes on the bass staff; the rest go on the treble staff from `split`
+   *   (default "C4") upwards. Accidentals are drawn when a note differs from the key signature. */
+  function grandStaff({ sharps = 0, flats = 0, chords = [], width = 420, split = 'C4' } = {}) {
+    const G = 10, T_TOP = 34, T_BOT = T_TOP + 4 * G, B_TOP = T_BOT + 6 * G, B_BOT = B_TOP + 4 * G;
+    const hasLabels = chords.some((c) => c && c.label != null);
+    const H = B_BOT + 34 + (hasLabels ? 16 : 0);
+    const yT = (st) => T_BOT - st * (G / 2);        // treble: step 0 = E4 (bottom line)
+    const yB = (st) => B_BOT - (st + 12) * (G / 2); // bass: step -12 = G2 (bottom line)
+    const out = [];
+    for (let l = 0; l < 5; l++) {
+      out.push(`<line x1="0" x2="${width}" y1="${T_TOP + l * G}" y2="${T_TOP + l * G}" stroke="currentColor" stroke-opacity=".45"/>`);
+      out.push(`<line x1="0" x2="${width}" y1="${B_TOP + l * G}" y2="${B_TOP + l * G}" stroke="currentColor" stroke-opacity=".45"/>`);
+    }
+    out.push(`<line x1="0.5" x2="0.5" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".6"/>`);
+    out.push(`<line x1="${width - 1}" x2="${width - 1}" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".6"/>`);
+    const ck = ink('𝄞', CLEF_FONT);
+    const cs = (7.2 * G) / (ck.a + ck.d);
+    out.push(`<text x="4" y="${(T_TOP - 1.7 * G + ck.a * cs).toFixed(1)}" font-size="${cs.toFixed(1)}" fill="currentColor" font-family="${CLEF_FONT.replace(/"/g, '')}">𝄞</text>`);
+    const fk = ink('𝄢', CLEF_FONT);
+    const fs = (3.5 * G) / (fk.a + fk.d);
+    out.push(`<text x="5" y="${(B_TOP - 0.15 * G + fk.a * fs).toFixed(1)}" font-size="${fs.toFixed(1)}" fill="currentColor" font-family="${CLEF_FONT.replace(/"/g, '')}">𝄢</text>`);
+    const acc = (a, x, yy, color = 'currentColor') => {
+      const size = a < 0 ? 22 : 20;
+      const ch = ACC_CH[a];
+      const k = ink(ch, ACC_FONT);
+      const asc = k.a * size, desc = k.d * size;
+      const base = a < 0 ? yy - desc + 0.3 * (asc + desc) : yy + (asc - desc) / 2;
+      return `<text x="${x}" y="${base.toFixed(1)}" font-size="${size}" font-family="${ACC_FONT}" text-anchor="middle" fill="${color}">${ch}</text>`;
+    };
+    let x = 46;
+    for (let i = 0; i < sharps; i++, x += 11) { out.push(acc(1, x, yT(SHARP_STEPS[i]))); out.push(acc(1, x, yB(SHARP_STEPS[i] - 14))); }
+    for (let i = 0; i < flats; i++, x += 10) { out.push(acc(-1, x, yT(FLAT_STEPS[i]))); out.push(acc(-1, x, yB(FLAT_STEPS[i] - 14))); }
+    const sigAcc = {};
+    ['F', 'C', 'G', 'D', 'A', 'E', 'B'].slice(0, sharps).forEach((l) => { sigAcc[l] = 1; });
+    ['B', 'E', 'A', 'D', 'G', 'C', 'F'].slice(0, flats).forEach((l) => { sigAcc[l] = -1; });
+    const splitStep = stepOf(split).step;
+    const start = Math.max(x + 14, 72);
+    const bar = chords.length ? (width - start) / chords.length : 0;
+    chords.forEach((c, ci) => {
+      const cx = start + bar * (ci + 0.5);
+      if (ci > 0) out.push(`<line x1="${start + bar * ci}" x2="${start + bar * ci}" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".35"/>`);
+      const list = (c.notes || []).map((n) => (typeof n === 'string' ? { pitch: n } : n))
+        .map((n) => ({ ...n, ...stepOf(n.pitch), letter: n.pitch[0] }))
+        .sort((a, b) => a.step - b.step);
+      list.forEach((n, i) => { n.bass = i === 0 || n.step < splitStep; });
+      for (const onBass of [true, false]) {
+        const yf = onBass ? yB : yT;
+        const notes = list.filter((n) => n.bass === onBass).map((n) => ({ ...n, st: onBass ? n.step + 12 : n.step }));
+        // ledger lines (st is steps above the staff's bottom line)
+        if (notes.length) {
+          const lo = Math.min(...notes.map((n) => n.st)), hi = Math.max(...notes.map((n) => n.st));
+          for (let s = -2; s >= lo; s -= 2) out.push(`<line x1="${cx - 11}" x2="${cx + 11}" y1="${yf(onBass ? s - 12 : s)}" y2="${yf(onBass ? s - 12 : s)}" stroke="currentColor" stroke-opacity=".45"/>`);
+          for (let s = 10; s <= hi; s += 2) out.push(`<line x1="${cx - 11}" x2="${cx + 11}" y1="${yf(onBass ? s - 12 : s)}" y2="${yf(onBass ? s - 12 : s)}" stroke="currentColor" stroke-opacity=".45"/>`);
+        }
+        let prev = null, accCol = 0;
+        notes.forEach((n) => {
+          const second = prev && n.step - prev.step === 1 && !prev.shift;
+          n.shift = !!second;
+          const nx = cx + (second ? 12 : 0), ny = yf(n.step);
+          const col = n.color || 'currentColor';
+          if (n.acc !== (sigAcc[n.letter] || 0)) { out.push(acc(n.acc, cx - 16 - accCol * 11, ny, col)); accCol = (accCol + 1) % 3; }
+          out.push(`<ellipse cx="${nx}" cy="${ny}" rx="6.5" ry="4.6" fill="none" stroke="${col}" stroke-width="2.2" transform="rotate(-20 ${nx} ${ny})"/>`);
+          prev = n;
+        });
+      }
+      if (c.label != null) out.push(`<text x="${cx}" y="${H - 6}" font-size="13" font-weight="600" text-anchor="middle" fill="currentColor" fill-opacity=".8" font-family="${ACC_FONT}">${escXml(c.label)}</text>`);
+    });
+    return `<svg class="staff grand" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Grand staff">${out.join('')}</svg>`;
+  }
+
   // ---- local synth: same timbre as the app's, but owned by this frame ----
   let actx = null;
   let master = null;
@@ -220,6 +293,7 @@
     report: (text) => send({ type: 'report', text: String(text) }),
     theory: { LETTERS, mod, parse, pc, pretty, ascii, scale, withOctaves },
     staff,
+    grandStaff,
   };
   // Forward key presses so the computer-keyboard piano keeps working while the scene has focus.
   const typingIn = (t) => t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox'
