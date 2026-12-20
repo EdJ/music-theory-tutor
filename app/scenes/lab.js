@@ -28,11 +28,13 @@
   const send = (msg) => parent.postMessage({ lab: true, ...msg }, '*');
   const noteListeners = [];
   const actionListeners = [];
+  const attachDoneListeners = [];
 
   window.addEventListener('message', (e) => {
     if (e.source !== parent || !e.data || e.data.lab !== true) return;
     if (e.data.type === 'notes') noteListeners.forEach((fn) => fn(e.data.held.slice()));
     if (e.data.type === 'action') actionListeners.forEach((fn) => fn(e.data.action));
+    if (e.data.type === 'attachDone') attachDoneListeners.forEach((fn) => fn());
     if (e.data.type === 'sound') { soundMode = e.data.mode === 'synth' ? 'synth' : 'piano'; if (soundMode === 'piano') { makeContext(); loadPiano(); } }
   });
 
@@ -386,7 +388,10 @@
     onNotes: (fn) => noteListeners.push(fn),
     onAction: (fn) => actionListeners.push(fn),
     report: (text) => send({ type: 'report', text: String(text) }),
-    attach: ({ title, text, stage } = {}) => send({ type: 'attach', title: String(title ?? ''), text: String(text ?? ''), stage }),
+    // update: true refreshes a pending attachment quietly (no focus change). onAttachDone fires when the attachment
+    // was sent with a message or removed, so a scene can stop keeping it up to date.
+    attach: ({ title, text, stage, update } = {}) => send({ type: 'attach', title: String(title ?? ''), text: String(text ?? ''), stage, update: !!update }),
+    onAttachDone: (fn) => attachDoneListeners.push(fn),
     theory: { LETTERS, mod, parse, pc, pretty, ascii, scale, withOctaves },
     staff,
     grandStaff,

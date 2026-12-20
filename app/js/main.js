@@ -318,7 +318,7 @@ const stageOptions = {
     if (kind === 'down' && ACTION_KEYS[d.code]) { if (!d.repeat && !d.mod) activeStage()?.sendAction(ACTION_KEYS[d.code]); return; }
     qwerty.inject(kind, d);
   },
-  onAttach: (a) => chat?.attach(a),
+  onAttach: (a, o) => chat?.attach(a, o),
   onReport: (text) => fetch('/api/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -397,6 +397,7 @@ function renderGlossary() {
 $('#glossary-filter').addEventListener('input', renderGlossary);
 
 var chat = initChat($('#chat'), chatApi);
+chat.onAttachEnd(() => [stage, composer, flashcards].forEach((st) => st?.attachDone?.()));
 
 // ---- Controls: MIDI CC map + laptop shortcuts -> stage actions ----------------
 

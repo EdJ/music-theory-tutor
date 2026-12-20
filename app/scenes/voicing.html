@@ -131,7 +131,14 @@ function slotName(i) { const q = layout().pos[i]; return q ? `${q.bar + 1}${q.be
 let sel = null; // { bar, voice } selected note
 let msgText = '';
 // The undo history is saved with the piece, so a reload doesn't lose it (last 50 steps).
-const save = () => Lab.saveState({ ...S, undo: undoStack.slice(-50) });
+// While an attachment is pending, every change refreshes it, so the chat always sends the current voicing.
+let attachLive = false;
+const save = () => { Lab.saveState({ ...S, undo: undoStack.slice(-50) }); if (attachLive) sendAttach(true); };
+Lab.onAttachDone(() => { attachLive = false; });
+function sendAttach(update) {
+  Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${layout().bars} bars)`, text: describe(), update,
+    stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n, i) => (beatsOf(i) === 2 ? { notes: n, beats: 2 } : { notes: n })) } } });
+}
 
 // ---- undo / redo ----
 const undoStack = Array.isArray(Lab.state?.undo) ? Lab.state.undo.slice(-50) : [], redoStack = [];
@@ -460,9 +467,8 @@ function bind() {
   $('#clearbar').onclick = () => { record(); S.bars[S.cur] = []; sel = null; save(); render(); };
   $('#send').onclick = () => { Lab.report(describe()); msgText = 'Sent to the chat.'; render(); };
   $('#attach').onclick = () => {
-    Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${layout().bars} bars)`, text: describe(),
-      stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n, i) => (beatsOf(i) === 2 ? { notes: n, beats: 2 } : { notes: n })) } } });
-    msgText = 'Attached: it will go with your next chat message.'; render();
+    attachLive = true; sendAttach(false);
+    msgText = 'Attached: it will go with your next chat message, and keeps up with your edits until then.'; render();
   };
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
   document.querySelectorAll('[data-col]').forEach((c) => {

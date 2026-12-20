@@ -78,7 +78,7 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
           if (typeof d.text !== 'string' || !d.text.trim()) break;
           const st = d.stage && typeof d.stage === 'object' && SCENE_RE.test(String(d.stage.scene ?? ''))
             ? { scene: d.stage.scene, params: d.stage.params ?? {} } : null;
-          onAttach?.({ title: String(d.title || 'Attachment').slice(0, 120), text: d.text.slice(0, 4000), stage: st });
+          onAttach?.({ title: String(d.title || 'Attachment').slice(0, 120), text: d.text.slice(0, 4000), stage: st }, { update: !!d.update });
           break;
         }
         case 'saveState': {
@@ -184,6 +184,9 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
     restore,
     sendAction(action) {
       frame?.contentWindow?.postMessage({ lab: true, type: 'action', action }, '*');
+    },
+    attachDone() {
+      frame?.contentWindow?.postMessage({ lab: true, type: 'attachDone' }, '*');
     },
     setSound(mode) {
       frame?.contentWindow?.postMessage({ lab: true, type: 'sound', mode }, '*');

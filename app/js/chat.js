@@ -281,8 +281,11 @@ export function initChat(root, api) {
 
   // A pending attachment from a scene: shown as a chip above the box, sent with the next message.
   let pending = null;
+  let onAttachEnd = null; // tells the scene its attachment was sent or removed
   const chip = root.querySelector('.pending-attach');
-  const setPending = (a) => {
+  const setPending = (a, { update = false } = {}) => {
+    if (update && !pending) return; // a late refresh after the attachment was sent/removed
+    if (pending && !a) onAttachEnd?.();
     pending = a;
     chip.hidden = !a;
     chip.replaceChildren();
@@ -291,7 +294,7 @@ export function initChat(root, api) {
     const x = button('✕', () => setPending(null));
     x.title = 'Remove the attachment';
     chip.append(x);
-    input.focus();
+    if (!update) input.focus();
   };
 
   // Note pad: insert at the cursor without taking focus from the message box.
@@ -458,5 +461,5 @@ export function initChat(root, api) {
 
   poll();
   setInterval(poll, 1500);
-  return { attach: (a) => setPending(a) };
+  return { attach: (a, o) => setPending(a, o), onAttachEnd: (fn) => { onAttachEnd = fn; } };
 }
