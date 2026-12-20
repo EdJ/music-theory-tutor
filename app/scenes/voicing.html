@@ -130,10 +130,12 @@ const layout = () => Lab.grandStaffLayout(S.bars.map((_, i) => ({ beats: beatsOf
 function slotName(i) { const q = layout().pos[i]; return q ? `${q.bar + 1}${q.beats < 4 ? (q.off === 0 ? 'a' : 'b') : ''}` : String(i + 1); }
 let sel = null; // { bar, voice } selected note
 let msgText = '';
-const save = () => Lab.saveState(S);
+// The undo history is saved with the piece, so a reload doesn't lose it (last 50 steps).
+const save = () => Lab.saveState({ ...S, undo: undoStack.slice(-50) });
 
 // ---- undo / redo ----
-const undoStack = [], redoStack = [];
+const undoStack = Array.isArray(Lab.state?.undo) ? Lab.state.undo.slice(-50) : [], redoStack = [];
+delete S.undo;
 const snap = () => JSON.stringify({ bars: S.bars, beats: S.beats, cur: S.cur });
 function record() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; }
 function restore(from, to) { if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); fitBeats(); sel = null; save(); render(); }
