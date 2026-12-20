@@ -13,6 +13,13 @@ const KB_LOW = 48; // C3
 const KB_HIGH = 84; // C6
 
 const synth = new Synth();
+// Sound: sampled piano or the plain synth. The scenes on the stages follow the same setting.
+$('#sound').value = synth.sound;
+synth.preload(); // decode the piano samples now, so the first note is already the piano
+$('#sound').addEventListener('change', (e) => {
+  synth.setSound(e.target.value);
+  [stage, composer, flashcards].forEach((st) => st?.setSound?.(synth.sound));
+});
 const held = new Set();
 const state = {
   chordRevealed: false,

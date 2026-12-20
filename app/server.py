@@ -108,6 +108,11 @@ GLOSSARY = os.path.abspath(os.path.expanduser(os.environ.get("THEORY_LAB_GLOSSAR
 _private = os.environ.get("THEORY_LAB_SCENES")
 PRIVATE_SCENES_DIR = os.path.abspath(os.path.expanduser(_private)) if _private else None
 SCENE_FILE_RE = re.compile(r"/scenes/([a-z0-9-]+\.html)")
+# Piano samples (tools/fetch-piano.sh), kept outside the repo. Served with CORS so the sandboxed scene frames
+# (opaque origin) can load them too, and cacheable because they never change.
+SAMPLES_DIR = os.path.abspath(os.path.expanduser(os.environ.get("THEORY_LAB_SAMPLES")
+                                               or os.path.join(DATA_DIR, "samples", "piano")))
+SAMPLE_RE = re.compile(r"/samples/piano/([A-G]s?[0-8]\.mp3)")
 TITLE_RE = re.compile(r"<title>(.*?)</title>", re.I | re.S)
 
 
@@ -129,7 +134,8 @@ def list_scenes():
 
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
+        if not getattr(self, "_cacheable", False):
+            self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
     def log_message(self, fmt, *args):  # keep the terminal quiet
@@ -164,6 +170,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(audio)
 
     def do_GET(self):
+        self._cacheable = False
         url = urlparse(self.path)
         if url.path == "/api/tts/voices":
             try:
@@ -171,6 +178,26 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json(200, {"voices": json.loads(r.read())})
             except (urllib.error.URLError, OSError, ValueError):
                 return self._json(503, {"error": "tts worker not running"})
+        if url.path == "/api/samples":
+            names = sorted(f for f in os.listdir(SAMPLES_DIR) if SAMPLE_RE.fullmatch("/samples/piano/" + f)) \
+                if os.path.isdir(SAMPLES_DIR) else []
+            return self._json(200, {"piano": names})
+        sm = SAMPLE_RE.fullmatch(url.path)
+        if sm:
+            path = os.path.join(SAMPLES_DIR, sm.group(1))
+            if not os.path.isfile(path):
+                return self._json(404, {"error": "no such sample (run tools/fetch-piano.sh)"})
+            with open(path, "rb") as f:
+                body = f.read()
+            self._cacheable = True
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.end_headers()
+            self.wfile.write(body)
+            return None
         if url.path == "/api/scenes":
             return self._json(200, {"scenes": list_scenes()})
         if url.path == "/api/glossary":  # glossary/glossary.md in the repo (git-ignored), kept by the tutor

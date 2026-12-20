@@ -33,6 +33,7 @@
     if (e.source !== parent || !e.data || e.data.lab !== true) return;
     if (e.data.type === 'notes') noteListeners.forEach((fn) => fn(e.data.held.slice()));
     if (e.data.type === 'action') actionListeners.forEach((fn) => fn(e.data.action));
+    if (e.data.type === 'sound') { soundMode = e.data.mode === 'synth' ? 'synth' : 'piano'; if (soundMode === 'piano') { makeContext(); loadPiano(); } }
   });
 
   let params = {};
@@ -264,7 +265,14 @@
   // ---- local synth: same timbre as the app's, but owned by this frame ----
   let actx = null;
   let master = null;
+  // makeContext: create the audio graph without starting playback (allowed before any click), so the piano
+  // samples can be decoded while the scene loads. audio(): the same, plus resume, for actually playing.
   function audio() {
+    makeContext();
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function makeContext() {
     if (!actx) {
       actx = new AudioContext();
       master = actx.createGain();
@@ -273,8 +281,8 @@
       lim.threshold.value = -6; lim.knee.value = 3; lim.ratio.value = 20;
       lim.attack.value = 0.002; lim.release.value = 0.15;
       master.connect(lim).connect(actx.destination);
+      if (soundMode === 'piano') loadPiano();
     }
-    if (actx.state === 'suspended') actx.resume();
     return actx;
   }
   const midiOf = (p) => {
@@ -282,10 +290,52 @@
     if (!m) throw new Error(`bad pitch ${p}`);
     return (Number(m[3]) + 1) * 12 + LETTER_PC[m[1]] + ACC[m[2]];
   };
+  // ---- sampled piano (a copy of js/piano.js: scene frames can't import the app's modules) ----
+  // Loaded from /samples/piano/ (CORS-enabled, cached by the browser); until then, or if the samples are
+  // missing, notes use the synth below. The app tells the scene which sound to use ('sound' message).
+  let soundMode = 'piano';
+  const SNAMES = { 0: 'C', 3: 'Ds', 6: 'Fs', 9: 'A' };
+  const SAMPLE_MIDIS = [21, ...[1, 2, 3, 4, 5, 6, 7].flatMap((o) => [0, 3, 6, 9].map((k) => 12 * (o + 1) + k)), 108];
+  const pianoBuf = new Map();
+  let pianoLoading = null;
+  function loadPiano() {
+    if (pianoLoading) return pianoLoading;
+    const queue = SAMPLE_MIDIS.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const m = queue.shift();
+        try {
+          const r = await fetch(`/samples/piano/${SNAMES[m % 12]}${Math.floor(m / 12) - 1}.mp3`);
+          if (r.ok) pianoBuf.set(m, await actx.decodeAudioData(await r.arrayBuffer()));
+        } catch (_) { /* missing: that range uses the synth */ }
+      }
+    };
+    pianoLoading = Promise.all([worker(), worker(), worker(), worker()]);
+    return pianoLoading;
+  }
+  function pianoVoice(midi, start, end, vel) {
+    let best = null;
+    for (const m of pianoBuf.keys()) if (best == null || Math.abs(m - midi) < Math.abs(best - midi)) best = m;
+    if (best == null || Math.abs(best - midi) > 3) return false;
+    const src = actx.createBufferSource();
+    src.buffer = pianoBuf.get(best);
+    src.playbackRate.value = Math.pow(2, (midi - best) / 12);
+    const v = Math.max(0.05, Math.min(1, vel));
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, start);
+    g.gain.linearRampToValueAtTime(0.35 + 0.75 * v * v, start + 0.003);
+    g.gain.setTargetAtTime(0.0001, end, 0.06); // damper
+    src.connect(g).connect(master);
+    src.start(start);
+    src.stop(end + 0.5);
+    return true;
+  }
+
   // Same dry voice as the app (js/audio.js): triangle body + filtered sawtooth for brightness,
   // gently decaying. No effects.
   function voice(freq, start, end, vel = 0.7) {
     const midi = 69 + 12 * Math.log2(freq / 440);
+    if (soundMode === 'piano' && pianoVoice(Math.round(midi), start, end, vel)) return;
     const v = Math.max(0.05, Math.min(1, vel));
     const g = actx.createGain();
     const decay = Math.min(1.2, Math.max(0.35, 0.9 - (midi - 60) * 0.012));

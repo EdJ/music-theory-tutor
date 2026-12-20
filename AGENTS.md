@@ -12,7 +12,7 @@ You're the tutor. The learner uses the web app in their browser, and you read an
    ```sh
    THEORY_LAB_DATA=<data> THEORY_LAB_SCENES=<data>/scenes python3 app/server.py 8000
    ```
-   It needs only the Python 3.9+ standard library and binds to 127.0.0.1. Ask the learner to open http://localhost:8000 in Chrome or Edge (Safari has no Web MIDI).
+   It needs only the Python 3.9+ standard library and binds to 127.0.0.1. For the piano sound, run `THEORY_LAB_DATA=<data> tools/fetch-piano.sh` once (about 2 MB, ask first); without it the app uses its synth. Ask the learner to open http://localhost:8000 in Chrome or Edge (Safari has no Web MIDI).
 3. **Tutor skill.** The method is the [Socratic tutor skill](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). If your agent supports skills and it isn't installed, offer to install it. For Claude Code, that's `~/.claude/skills/socratic-tutor/SKILL.md`. Otherwise, follow it as instructions.
 4. **Voice (optional): ask before downloading anything.** The setup needs about 350 MB of model files plus the Python packages, and `onnxruntime` needs Python 3.10–3.12. Install a newer Python only if the learner agrees; on Intel Macs, `brew install python@3.12` may build from source for 20–40 minutes. Setup:
    ```sh

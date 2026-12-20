@@ -53,6 +53,7 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
       switch (d.type) {
         case 'ready':
           frame.contentWindow.postMessage({ lab: true, type: 'notes', held }, '*');
+          frame.contentWindow.postMessage({ lab: true, type: 'sound', mode: synth.sound }, '*');
           break;
         case 'play': {
           const ps = pitches(d.notes);
@@ -183,6 +184,9 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
     restore,
     sendAction(action) {
       frame?.contentWindow?.postMessage({ lab: true, type: 'action', action }, '*');
+    },
+    setSound(mode) {
+      frame?.contentWindow?.postMessage({ lab: true, type: 'sound', mode }, '*');
     },
     setHeld(midis) {
       held = midis;

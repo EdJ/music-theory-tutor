@@ -1,6 +1,7 @@
 // Small polyphonic Web Audio synth. Held notes (noteOn/noteOff) for live input,
 // scheduled notes (play) for demos.
 import { midiToFreq } from './theory.js';
+import { Piano } from './piano.js';
 
 // Output level, then a brick-wall-ish limiter so big chords can't clip.
 export const MASTER_GAIN = 0.55;
@@ -18,15 +19,29 @@ export class Synth {
   constructor() {
     this.ctx = null;
     this.held = new Map();
+    this.piano = new Piano();
+    this.sound = localStorage.getItem('sound') === 'synth' ? 'synth' : 'piano'; // 'piano' (samples) or 'synth'
   }
 
-  ensure() {
+  // Build the audio graph (a suspended context is allowed before any click) and start loading the samples.
+  preload() {
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.master = this.ctx.createGain();
       this.master.gain.value = MASTER_GAIN;
       this.master.connect(makeLimiter(this.ctx)).connect(this.ctx.destination);
     }
+    if (this.sound === 'piano') this.piano.load(this.ctx);
+  }
+
+  setSound(mode) {
+    this.sound = mode === 'synth' ? 'synth' : 'piano';
+    localStorage.setItem('sound', this.sound);
+    if (this.ctx && this.sound === 'piano') this.piano.load(this.ctx);
+  }
+
+  ensure() {
+    this.preload();
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
   }
@@ -36,6 +51,10 @@ export class Synth {
   // decays gently while held, so it doesn't drone like an organ. No effects, no detune.
   _voice(midi, start, velocity) {
     const ctx = this.ctx;
+    if (this.sound === 'piano') { // the sampled piano, once its recordings have loaded
+      const pv = this.piano.voice(ctx, this.master, midi, start, velocity);
+      if (pv) return pv;
+    }
     const f = midiToFreq(midi);
     const v = Math.max(0.05, Math.min(1, velocity));
     const gain = ctx.createGain();
