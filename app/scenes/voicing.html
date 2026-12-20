@@ -46,7 +46,8 @@
 <div class="wrap" id="app"></div>
 <script src="lab.js"></script>
 <script>
-/* Voicing composer: a chord progression written as real voices on a grand staff (one chord per bar,
+/* Voicing composer: a chord progression written as real voices on a grand staff (one chord per bar, or two
+ * half-bar chords when a bar is split with "½ Split bar";
  * usually a bass + 3 upper voices), so voice leading can be worked on directly.
  *
  * params (all optional): { title, prompt, tonic: "D", mode: "major"|"minor", bpm: 72,
@@ -114,19 +115,28 @@ function fresh() {
 }
 let S = fresh();
 setScale();
-if (Array.isArray(P.bars)) S.bars = P.bars.map((b) => (b && Array.isArray(b.notes) ? b.notes.slice() : b && b.degree ? autoVoice(b.degree) : []));
-else S.bars = Array.from({ length: Math.max(1, Math.min(16, P.bars || 4)) }, () => []);
+if (Array.isArray(P.bars)) {
+  S.bars = P.bars.map((b) => (b && Array.isArray(b.notes) ? b.notes.slice() : b && b.degree ? autoVoice(b.degree) : []));
+  S.beats = P.bars.map((b) => (b && b.beats === 2 ? 2 : 4));
+} else S.bars = Array.from({ length: Math.max(1, Math.min(16, P.bars || 4)) }, () => []);
 if (Lab.state) S = Object.assign(S, Lab.state);
 setScale();
+// S.bars holds chord SLOTS; S.beats[i] is 4 (a whole bar) or 2 (half a bar: two slots share the bar).
+function fitBeats() { S.beats = (S.beats || []).slice(0, S.bars.length); while (S.beats.length < S.bars.length) S.beats.push(4); }
+fitBeats();
+const beatsOf = (i) => (S.beats[i] === 2 ? 2 : 4);
+const layout = () => Lab.grandStaffLayout(S.bars.map((_, i) => ({ beats: beatsOf(i) })));
+// "7" for a whole bar, "7a" / "7b" for the halves
+function slotName(i) { const q = layout().pos[i]; return q ? `${q.bar + 1}${q.beats < 4 ? (q.off === 0 ? 'a' : 'b') : ''}` : String(i + 1); }
 let sel = null; // { bar, voice } selected note
 let msgText = '';
 const save = () => Lab.saveState(S);
 
 // ---- undo / redo ----
 const undoStack = [], redoStack = [];
-const snap = () => JSON.stringify({ bars: S.bars, cur: S.cur });
+const snap = () => JSON.stringify({ bars: S.bars, beats: S.beats, cur: S.cur });
 function record() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; }
-function restore(from, to) { if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); sel = null; save(); render(); }
+function restore(from, to) { if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); fitBeats(); sel = null; save(); render(); }
 const undo = () => restore(undoStack, redoStack);
 const redo = () => restore(redoStack, undoStack);
 
@@ -190,7 +200,7 @@ function issues() {
       if (di === 0 || dj === 0 || Math.sign(di) !== Math.sign(dj)) continue;
       const kind = i1 === 7 && i2 === 7 ? 'fifths' : i1 === 0 && i2 === 0 ? 'octaves' : null;
       if (!kind) continue;
-      out.push(`Parallel ${kind}: ${vname(i, A.length)} and ${vname(j, A.length)}, bars ${b + 1}→${b + 2}`);
+      out.push(`Parallel ${kind}: ${vname(i, A.length)} and ${vname(j, A.length)}, bars ${slotName(b)}→${slotName(b + 1)}`);
       [[b, i], [b, j], [b + 1, i], [b + 1, j]].forEach(([x, y]) => bad.add(`${x}:${y}`));
     }
   }
@@ -204,7 +214,7 @@ function issues() {
       const d = B[i] - m;
       if (d === -1 || d === -2) return;
       const how = d === 0 ? 'stays put' : d > 0 ? `goes up ${d === 1 ? 'a semitone' : d === 2 ? 'a tone' : 'by leap'}` : 'leaps down';
-      out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${b + 1} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
+      out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${slotName(b)} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
       bad.add(`${b}:${i}`);
     });
   }
@@ -217,9 +227,9 @@ let playing = false, nowBar = -1, timer = null;
 const sleep = (ms) => new Promise((r) => { timer = setTimeout(r, ms); });
 async function startPlay(from = 0) {
   stopPlay(); playing = true; render();
-  const dur = (60 / S.bpm) * 4;
   do {
     for (let b = from; b < S.bars.length && playing; b++) {
+      const dur = (60 / S.bpm) * beatsOf(b);
       nowBar = b; render();
       if (S.bars[b].length) { Lab.play(S.bars[b], { duration: dur * 0.95 }); Lab.highlight(S.bars[b], analyse(S.bars[b])); }
       await sleep(dur * 1000);
@@ -236,7 +246,7 @@ async function playVoice(v) {
     const p = sorted[v];
     if (!p) continue;
     nowBar = b; render();
-    Lab.play([p], { duration: 0.8 }); Lab.highlight([p], `bar ${b + 1}: ${vname(v, sorted.length)}`);
+    Lab.play([p], { duration: 0.8 }); Lab.highlight([p], `bar ${slotName(b)}: ${vname(v, sorted.length)}`);
     await new Promise((r) => setTimeout(r, 800));
   }
   nowBar = -1; render();
@@ -247,7 +257,7 @@ function describe() {
   const key = `${scale[0].name} ${S.mode}`;
   const lines = S.bars.map((b, i) => {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
-    return `${i + 1}. ${analyse(s) || '(empty)'}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
+    return `${slotName(i)}. ${analyse(s) || '(empty)'}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
   });
   return `**Voicing composer** (${key}, bottom to top)\n${lines.join('\n')}`;
 }
@@ -262,9 +272,11 @@ function render() {
   const chords = S.bars.map((b, bi) => {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
     return { label: analyse(s), notes: s.map((p, vi) => ({ pitch: p,
-      color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })) };
+      color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })), beats: beatsOf(bi) };
   });
-  const width = Math.max(360, 80 + S.bars.length * 66); // narrow bars = a bigger staff on screen
+  const nBars = layout().bars;
+  const half = beatsOf(S.cur) === 2;
+  const width = Math.max(360, 80 + nBars * 66); // narrow bars = a bigger staff on screen
   const maxV = Math.max(4, ...S.bars.map((b) => b.length));
   $('#app').className = S.audition ? 'wrap audition' : 'wrap';
   $('#app').innerHTML = `
@@ -273,7 +285,8 @@ function render() {
       <label>Key <select id="tonic">${TONICS.map((t) => `<option value="${t}" ${t === S.tonic ? 'selected' : ''}>${T.pretty(T.parse(t))}</option>`).join('')}</select>
         <select id="mode"><option value="major" ${S.mode === 'major' ? 'selected' : ''}>major</option><option value="minor" ${S.mode === 'minor' ? 'selected' : ''}>minor</option></select></label>
       <label>Tempo <input id="bpm" type="number" min="30" max="200" value="${S.bpm}"></label>
-      <label>Bars <button id="less" ${S.bars.length <= 1 ? 'disabled' : ''}>−</button> ${S.bars.length} <button id="more" ${S.bars.length >= 16 ? 'disabled' : ''}>+</button></label>
+      <label>Bars <button id="less" ${nBars <= 1 ? 'disabled' : ''}>−</button> ${nBars} <button id="more" ${nBars >= 16 ? 'disabled' : ''}>+</button></label>
+      <button id="split" title="${half ? 'Make this bar one chord again (keeps the first half)' : 'Split the selected bar into two half-bar chords'}">${half ? '⬚ Whole bar' : '½ Split bar'}</button>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
       <button id="audition" class="${S.audition ? 'on' : ''}" title="Click a bar on the staff to hear it (Shift-click: play from there) instead of editing">🎧 Audition</button>
@@ -288,7 +301,7 @@ function render() {
         const cls = ['nt', vi === 0 ? 'bass' : '', sel && sel.bar === bi && sel.voice === vi ? 'sel' : '', chk.bad.has(`${bi}:${vi}`) ? 'bad' : ''].join(' ');
         return `<div class="${cls}" data-bar="${bi}" data-voice="${vi}">${q.name}<span class="o">${q.oct}</span></div>`;
       }).join('');
-      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${bi + 1}</div><div class="nm">${analyse(s) || '&nbsp;'}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
+      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${slotName(bi)}</div><div class="nm">${analyse(s) || '&nbsp;'}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
     }).join('')}</div>
     <div class="row">
       <button class="primary" id="play">${playing ? '■ Stop' : '▶ Play'}</button>
@@ -314,22 +327,28 @@ function staffGeometry(svg) {
   const { sharps, flats } = sigCount();
   const width = svg.viewBox.baseVal.width;
   const start = Math.max(46 + sharps * 11 + flats * 10 + 14, 72);
-  return { start, bar: (width - start) / S.bars.length };
+  const { pos, bars } = layout();
+  const bar = (width - start) / bars;
+  // x range of slot i
+  const span = (i) => ({ x0: start + bar * (pos[i].bar + pos[i].off / 4), w: bar * pos[i].beats / 4 });
+  return { start, bar, pos, span };
 }
 function hitStaff(svg, e) {
   const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
   const p = pt.matrixTransform(svg.getScreenCTM().inverse());
-  const { start, bar } = staffGeometry(svg);
+  const { start, bar, pos, span } = staffGeometry(svg);
   if (p.x < start) return null;
-  const bi = Math.floor((p.x - start) / bar);
-  if (bi < 0 || bi >= S.bars.length) return null;
+  const xb = (p.x - start) / bar, b = Math.floor(xb), beat = (xb - b) * 4;
+  const bi = pos.findIndex((q) => q.bar === b && beat >= q.off && beat < q.off + q.beats);
+  if (bi < 0) return null;
   const treble = p.y < (GEO.tBot + GEO.bTop) / 2;
   const step = treble ? Math.round((GEO.tBot - p.y) / GEO.half) : Math.round((GEO.bBot - p.y) / GEO.half) - 12;
   const n = step + 2; // steps above C4
   const li = mod(n, 7), oct = 4 + Math.floor(n / 7);
   const letter = LETTERS[li];
   const acc = (scale.find((x) => x.letter === letter) || { acc: 0 }).acc;
-  return { bi, letter, oct, acc, x: start + bar * (bi + 0.5), y: treble ? GEO.tBot - step * GEO.half : GEO.bBot - (step + 12) * GEO.half };
+  const sp = span(bi);
+  return { bi, letter, oct, acc, x: sp.x0 + sp.w / 2, y: treble ? GEO.tBot - step * GEO.half : GEO.bBot - (step + 12) * GEO.half };
 }
 function bindStaff() {
   const svg = document.querySelector('.staffbox svg');
@@ -341,9 +360,9 @@ function bindStaff() {
   ghost.setAttribute('opacity', '0'); ghost.style.pointerEvents = 'none';
   svg.append(ghost);
   // the current bar: a faint band behind the notes
-  const { start, bar } = staffGeometry(svg);
+  const sp = staffGeometry(svg).span(S.cur);
   const band = document.createElementNS(NS, 'rect');
-  band.setAttribute('x', start + bar * S.cur + 2); band.setAttribute('width', bar - 4);
+  band.setAttribute('x', sp.x0 + 2); band.setAttribute('width', sp.w - 4);
   band.setAttribute('y', 20); band.setAttribute('height', GEO.bBot + 10 - 20);
   band.setAttribute('rx', 6); band.setAttribute('fill', getComputedStyle(document.body).getPropertyValue('--blue').trim() || '#5aa9ff');
   band.setAttribute('opacity', '.1'); band.style.pointerEvents = 'none';
@@ -391,8 +410,23 @@ function bind() {
   onChange('#tonic', (v) => { S.tonic = v; setScale(); Lab.setKey(S.tonic, S.mode); });
   onChange('#mode', (v) => { S.mode = v; setScale(); Lab.setKey(S.tonic, S.mode); });
   onChange('#bpm', (v) => { S.bpm = Math.max(30, Math.min(200, Number(v) || 72)); });
-  $('#less').onclick = () => { record(); S.bars.pop(); S.cur = Math.min(S.cur, S.bars.length - 1); save(); render(); };
-  $('#more').onclick = () => { record(); S.bars.push([]); save(); render(); };
+  $('#less').onclick = () => { // remove the last bar (both halves if it's split)
+    record();
+    const pos = layout().pos, lastBar = pos[pos.length - 1].bar;
+    while (S.bars.length > 1 && pos[S.bars.length - 1].bar === lastBar) { S.bars.pop(); S.beats.pop(); }
+    S.cur = Math.min(S.cur, S.bars.length - 1); sel = null; save(); render();
+  };
+  $('#more').onclick = () => { record(); S.bars.push([]); S.beats.push(4); save(); render(); };
+  $('#split').onclick = () => {
+    record(); sel = null;
+    const q = layout().pos[S.cur];
+    if (q.beats === 4) { S.beats[S.cur] = 2; S.bars.splice(S.cur + 1, 0, []); S.beats.splice(S.cur + 1, 0, 2); }
+    else {
+      const first = q.off === 0 ? S.cur : S.cur - 1; // keep the first half's chord
+      S.bars.splice(first + 1, 1); S.beats.splice(first + 1, 1); S.beats[first] = 4; S.cur = first;
+    }
+    save(); render();
+  };
   $('#write').onclick = () => { S.write = !S.write; save(); render(); };
   $('#check').onclick = () => { S.check = !S.check; save(); render(); };
   $('#list').onclick = () => { S.list = !S.list; save(); render(); };
@@ -403,8 +437,8 @@ function bind() {
   $('#clearbar').onclick = () => { record(); S.bars[S.cur] = []; sel = null; save(); render(); };
   $('#send').onclick = () => { Lab.report(describe()); msgText = 'Sent to the chat.'; render(); };
   $('#attach').onclick = () => {
-    Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${S.bars.length} bars)`, text: describe(),
-      stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n) => ({ notes: n })) } } });
+    Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${layout().bars} bars)`, text: describe(),
+      stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n, i) => (beatsOf(i) === 2 ? { notes: n, beats: 2 } : { notes: n })) } } });
     msgText = 'Attached: it will go with your next chat message.'; render();
   };
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
