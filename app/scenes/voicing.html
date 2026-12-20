@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voicing composer</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 14px/1.4 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--panel); }
+  .wrap { height: 100vh; overflow-y: auto; padding: 10px 16px 16px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 8px; }
+  .top h2 { margin: 0 8px 0 0; font-size: 19px; }
+  .top label { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+  .prompt { margin: 0 0 8px; max-width: 820px; }
+  select, input[type=number] { font: inherit; color: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+  input[type=number] { width: 56px; }
+  button { font: inherit; font-size: 13.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; color: inherit; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
+  button.on { border-color: var(--accent); background: var(--accent-soft); }
+  button:disabled { opacity: .4; cursor: default; }
+  .staffbox svg { width: 100%; height: auto; display: block; max-height: 42vh; }
+  .bars { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .col { min-width: 74px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+  .col.cur { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
+  .col.now { background: var(--accent-soft); }
+  .col .nm { text-align: center; font-weight: 600; padding: 3px 6px; border-bottom: 1px solid var(--line-2); color: var(--accent); min-height: 26px; }
+  .col .n { color: var(--faint); font-size: 10.5px; text-align: center; padding-top: 2px; }
+  .col .nt { text-align: center; font: 13px/1.2 var(--mono, monospace); padding: 3px 6px; border: 1px solid transparent; }
+  .col .nt .o { color: var(--muted); font-size: 10.5px; }
+  .col .nt.bass { border-top: 1px dashed var(--line); color: var(--muted); }
+  .col .nt.sel { border-color: var(--blue, #5aa9ff); background: var(--panel-3); }
+  .col .nt.bad { color: var(--red, #ff5d5d); font-weight: 700; }
+  .col .empty { color: var(--faint); text-align: center; padding: 14px 6px; font-size: 12px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .row .k { color: var(--muted); font-size: 12px; margin-right: 2px; }
+  .msg { color: var(--muted); font-size: 12.5px; min-height: 18px; margin-top: 6px; }
+  .issues { margin: 6px 0 0; padding-left: 18px; color: var(--red, #ff5d5d); font-size: 13px; }
+  .help { color: var(--faint); font-size: 11.5px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="lab.js"></script>
+<script>
+/* Voicing composer: a chord progression written as real voices on a grand staff (one chord per bar,
+ * usually a bass + 3 upper voices), so voice leading can be worked on directly.
+ *
+ * params (all optional): { title, prompt, tonic: "D", mode: "major"|"minor", bpm: 72,
+ *   bars: 4 | [ {notes:["D3","A3","D4","F#4"]} | {degree: 2} | null, ... ] }
+ *   A {degree} bar is filled with a plain root-position close voicing (the Composer's style), ready to revoice.
+ *
+ * Input: play a chord on the keyboard (MIDI, laptop or clicks) and it's written into the current bar when you let go,
+ *   sorted bottom to top; the cursor then moves to the next bar. Click a note to select it: ↑/↓ moves it a scale step,
+ *   ⇧↑/⇧↓ a semitone, Delete removes it. Check (off by default) flags parallel 5ths/octaves between neighbouring bars.
+ * Actions: next = next bar, clear = clear bar, undo = undo, hear = play/stop. ⌘Z / ⇧⌘Z undo/redo. */
+const T = Lab.theory;
+const P = Lab.params || {};
+const TONICS = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'];
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const ACC_ASCII = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: 'x' };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const mod = (n, m) => ((n % m) + m) % m;
+const $ = (s) => document.querySelector(s);
+
+// ---- pitches ----
+const parseP = (p) => {
+  const m = /^([A-G])(bb|b|#|x|)(-?\d)$/.exec(p);
+  return m && { letter: m[1], acc: { bb: -2, b: -1, '': 0, '#': 1, x: 2 }[m[2]], oct: Number(m[3]) };
+};
+const midiOf = (p) => { const n = parseP(p); return (n.oct + 1) * 12 + LETTER_PC[n.letter] + n.acc; };
+const pitchOf = (letter, acc, midi) => `${letter}${ACC_ASCII[acc]}${Math.round((midi - LETTER_PC[letter] - acc) / 12) - 1}`;
+const prettyP = (p) => { const n = parseP(p); return n ? { name: T.pretty({ letter: n.letter, acc: n.acc }), oct: n.oct } : { name: p, oct: '' }; };
+
+// ---- state ----
+let scale = [];
+function setScale() { scale = T.scale(S.tonic, S.mode); }
+const sigCount = () => {
+  const sc = T.scale(S.tonic, S.mode === 'minor' ? 'minor' : 'major');
+  return { sharps: sc.filter((n) => n.acc > 0).length, flats: sc.filter((n) => n.acc < 0).length };
+};
+// Spell a MIDI note in the current key: diatonic notes by the scale; chromatic ones by their usual role
+// (major: ♭2 ♭3 ♯4 ♭6 ♭7; minor: ♭2, ♮3 (Picardy), ♯4, ♮6, ♮7 / raised leading note).
+const CHROMA = { major: { 1: 'down', 3: 'down', 6: 'up', 8: 'down', 10: 'down' }, minor: { 1: 'down', 4: 'up', 6: 'up', 9: 'up', 11: 'up' } };
+function spell(midi) {
+  const pc = mod(midi, 12);
+  const hit = scale.find((n) => n.pc === pc);
+  if (hit) return pitchOf(hit.letter, hit.acc, midi);
+  const up = scale.find((n) => n.pc === mod(pc - 1, 12));   // raise the note below
+  const down = scale.find((n) => n.pc === mod(pc + 1, 12)); // lower the note above
+  const way = CHROMA[S.mode][mod(pc - scale[0].pc, 12)];
+  const pick = (way === 'up' ? up : down) || up || down;
+  const acc = pick === up ? up.acc + 1 : down.acc - 1;
+  return pitchOf(pick.letter, acc, midi);
+}
+// A plain root-position close voicing of degree d (1-7): root in the bass, triad from about B3 up.
+function autoVoice(d) {
+  setScale();
+  const pcs = [0, 2, 4].map((k) => scale[(d - 1 + k) % 7].pc);
+  let bass = 36 + mod(pcs[0] - 0, 12); if (bass < 40) bass += 12;
+  let r = 59 + mod(pcs[0] - 59, 12);
+  const up = [r];
+  for (const pc of pcs.slice(1)) { let m = up[up.length - 1] + 1; while (mod(m, 12) !== pc) m++; up.push(m); }
+  return [bass, ...up].map(spell);
+}
+function fresh() {
+  const st = { tonic: TONICS.includes(P.tonic) ? P.tonic : 'C', mode: P.mode === 'minor' ? 'minor' : 'major', bpm: P.bpm || 72,
+    bars: [], cur: 0, check: false, loop: false, write: true };
+  return st;
+}
+let S = fresh();
+setScale();
+if (Array.isArray(P.bars)) S.bars = P.bars.map((b) => (b && Array.isArray(b.notes) ? b.notes.slice() : b && b.degree ? autoVoice(b.degree) : []));
+else S.bars = Array.from({ length: Math.max(1, Math.min(16, P.bars || 4)) }, () => []);
+if (Lab.state) S = Object.assign(S, Lab.state);
+setScale();
+let sel = null; // { bar, voice } selected note
+let msgText = '';
+const save = () => Lab.saveState(S);
+
+// ---- undo / redo ----
+const undoStack = [], redoStack = [];
+const snap = () => JSON.stringify({ bars: S.bars, cur: S.cur });
+function record() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; }
+function restore(from, to) { if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); sel = null; save(); render(); }
+const undo = () => restore(undoStack, redoStack);
+const redo = () => restore(redoStack, undoStack);
+
+// ---- analysis: Roman numerals with inversion figures ----
+function analyse(notes) {
+  if (!notes.length) return '';
+  const midis = notes.map(midiOf).sort((a, b) => a - b);
+  const pcs = [...new Set(midis.map((m) => mod(m, 12)))];
+  const bassPc = mod(midis[0], 12);
+  const cands = [];
+  for (const r of pcs) {
+    const iv = pcs.map((p) => mod(p - r, 12)).sort((a, b) => a - b);
+    const third = iv.find((x) => x === 3 || x === 4);
+    if (third == null) continue;
+    const fifth = iv.find((x) => x === 7) ?? iv.find((x) => x === 6 || x === 8);
+    const sev = iv.find((x) => x === 9 || x === 10 || x === 11);
+    const known = [0, third, fifth, sev].filter((x) => x != null);
+    if (iv.some((x) => !known.includes(x)) || (sev === 9 && fifth !== 6)) continue; // a 6th only as a dim 7th
+    // prefer a perfect 5th, then no 7th, then the bass as root
+    const score = (fifth === 7 ? 0 : fifth == null ? 1 : fifth === 6 ? 2 : 4) + (sev != null ? 1 : 0) + (r === bassPc ? 0 : 0.5);
+    cands.push({ r, third, fifth, sev, score });
+  }
+  cands.sort((a, b) => a.score - b.score);
+  for (const { r, third, fifth, sev } of cands.slice(0, 1)) {
+    // degree of the root in the key
+    const rootName = spell(60 + r).replace(/-?\d$/, '');
+    const li = scale.findIndex((n) => n.letter === rootName[0]);
+    const sNote = scale[li];
+    const rootAcc = parseP(rootName + '4').acc - sNote.acc;
+    let num = ROMAN[li];
+    if (third === 3) num = num.toLowerCase();
+    let q = '';
+    if (fifth === 6) q = sev === 10 ? 'ø' : '°';
+    if (fifth === 8) q = '+';
+    const pre = rootAcc < 0 ? '♭' : rootAcc > 0 ? '♯' : '';
+    const bassIv = mod(bassPc - r, 12);
+    const pos = bassIv === 0 ? 0 : bassIv === third ? 1 : bassIv === fifth ? 2 : 3;
+    let fig;
+    if (sev == null) fig = ['', '6', '64'][pos] ?? '';
+    else {
+      fig = ['7', '65', '43', '42'][pos];
+      if (sev === 11 && third === 4) q = 'maj';
+    }
+    return `${pre}${num}${q}${fig}`;
+  }
+  return '?';
+}
+
+// ---- check: parallel 5ths and octaves between neighbouring bars (same voice count) ----
+function issues() {
+  const out = [];
+  const bad = new Set();
+  for (let b = 0; b + 1 < S.bars.length; b++) {
+    const A = S.bars[b].map(midiOf).sort((x, y) => x - y), B = S.bars[b + 1].map(midiOf).sort((x, y) => x - y);
+    if (!A.length || A.length !== B.length) continue;
+    for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
+      const i1 = mod(A[j] - A[i], 12), i2 = mod(B[j] - B[i], 12);
+      const di = B[i] - A[i], dj = B[j] - A[j];
+      if (di === 0 || dj === 0 || Math.sign(di) !== Math.sign(dj)) continue;
+      const kind = i1 === 7 && i2 === 7 ? 'fifths' : i1 === 0 && i2 === 0 ? 'octaves' : null;
+      if (!kind) continue;
+      out.push(`Parallel ${kind}: ${vname(i, A.length)} and ${vname(j, A.length)}, bars ${b + 1}→${b + 2}`);
+      [[b, i], [b, j], [b + 1, i], [b + 1, j]].forEach(([x, y]) => bad.add(`${x}:${y}`));
+    }
+  }
+  return { out, bad };
+}
+const vname = (i, n) => (i === 0 ? 'bass' : i === n - 1 ? 'top voice' : `voice ${i + 1}`);
+
+// ---- playback ----
+let playing = false, nowBar = -1, timer = null;
+const sleep = (ms) => new Promise((r) => { timer = setTimeout(r, ms); });
+async function startPlay(from = 0) {
+  stopPlay(); playing = true; render();
+  const dur = (60 / S.bpm) * 4;
+  do {
+    for (let b = from; b < S.bars.length && playing; b++) {
+      nowBar = b; render();
+      if (S.bars[b].length) { Lab.play(S.bars[b], { duration: dur * 0.95 }); Lab.highlight(S.bars[b], analyse(S.bars[b])); }
+      await sleep(dur * 1000);
+    }
+    from = 0;
+  } while (playing && S.loop);
+  playing = false; nowBar = -1; render();
+}
+function stopPlay() { playing = false; clearTimeout(timer); nowBar = -1; }
+async function playVoice(v) {
+  stopPlay();
+  for (let b = 0; b < S.bars.length; b++) {
+    const sorted = S.bars[b].slice().sort((x, y) => midiOf(x) - midiOf(y));
+    const p = sorted[v];
+    if (!p) continue;
+    nowBar = b; render();
+    Lab.play([p], { duration: 0.8 }); Lab.highlight([p], `bar ${b + 1}: ${vname(v, sorted.length)}`);
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  nowBar = -1; render();
+}
+
+// ---- describe for Claude ----
+function describe() {
+  const key = `${scale[0].name} ${S.mode}`;
+  const lines = S.bars.map((b, i) => {
+    const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
+    return `${i + 1}. ${analyse(s) || '(empty)'}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
+  });
+  return `**Voicing composer** (${key}, bottom to top)\n${lines.join('\n')}`;
+}
+
+// ---- render ----
+function render() {
+  setScale();
+  const { sharps, flats } = sigCount();
+  const chk = S.check ? issues() : { out: [], bad: new Set() };
+  const css = (v, d) => getComputedStyle(document.body).getPropertyValue(v).trim() || d; // SVG attributes can't use var()
+  const RED = css('--red', '#ff5d5d'), BLUE = css('--blue', '#5aa9ff'), ACC = css('--accent', '#e0a040');
+  const chords = S.bars.map((b, bi) => {
+    const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
+    return { label: analyse(s), notes: s.map((p, vi) => ({ pitch: p,
+      color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })) };
+  });
+  const width = Math.max(420, 90 + S.bars.length * 92);
+  const maxV = Math.max(4, ...S.bars.map((b) => b.length));
+  $('#app').innerHTML = `
+    <div class="top">
+      <h2>${P.title || 'Voicing composer'}</h2>
+      <label>Key <select id="tonic">${TONICS.map((t) => `<option value="${t}" ${t === S.tonic ? 'selected' : ''}>${T.pretty(T.parse(t))}</option>`).join('')}</select>
+        <select id="mode"><option value="major" ${S.mode === 'major' ? 'selected' : ''}>major</option><option value="minor" ${S.mode === 'minor' ? 'selected' : ''}>minor</option></select></label>
+      <label>Tempo <input id="bpm" type="number" min="30" max="200" value="${S.bpm}"></label>
+      <label>Bars <button id="less" ${S.bars.length <= 1 ? 'disabled' : ''}>−</button> ${S.bars.length} <button id="more" ${S.bars.length >= 16 ? 'disabled' : ''}>+</button></label>
+      <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
+      <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves">Check</button>
+    </div>
+    ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
+    <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords })}</div>
+    <div class="bars">${S.bars.map((b, bi) => {
+      const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
+      const cells = s.map((p, vi) => ({ p, vi })).reverse().map(({ p, vi }) => {
+        const q = prettyP(p);
+        const cls = ['nt', vi === 0 ? 'bass' : '', sel && sel.bar === bi && sel.voice === vi ? 'sel' : '', chk.bad.has(`${bi}:${vi}`) ? 'bad' : ''].join(' ');
+        return `<div class="${cls}" data-bar="${bi}" data-voice="${vi}">${q.name}<span class="o">${q.oct}</span></div>`;
+      }).join('');
+      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${bi + 1}</div><div class="nm">${analyse(s) || '&nbsp;'}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
+    }).join('')}</div>
+    <div class="row">
+      <button class="primary" id="play">${playing ? '■ Stop' : '▶ Play'}</button>
+      <button id="loop" class="${S.loop ? 'on' : ''}">⟲ Loop</button>
+      <span class="k">Follow one voice:</span>${Array.from({ length: maxV }, (_, i) => `<button data-v="${i}">${i === 0 ? 'Bass' : i === maxV - 1 ? 'Top' : `Voice ${i + 1}`}</button>`).join('')}
+    </div>
+    <div class="row">
+      <button id="undo" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button><button id="redo" ${redoStack.length ? '' : 'disabled'}>↷ Redo</button>
+      <button id="clearbar">Clear bar</button>
+      <button id="send">Send to Claude</button>
+    </div>
+    ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves.</div>') : ''}
+    <div class="msg">${msgText}</div>
+    <div class="help">Play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
+  bind();
+}
+function bind() {
+  const onChange = (id, fn) => { $(id).onchange = (e) => { fn(e.target.value); save(); render(); }; };
+  onChange('#tonic', (v) => { S.tonic = v; setScale(); Lab.setKey(S.tonic, S.mode); });
+  onChange('#mode', (v) => { S.mode = v; setScale(); Lab.setKey(S.tonic, S.mode); });
+  onChange('#bpm', (v) => { S.bpm = Math.max(30, Math.min(200, Number(v) || 72)); });
+  $('#less').onclick = () => { record(); S.bars.pop(); S.cur = Math.min(S.cur, S.bars.length - 1); save(); render(); };
+  $('#more').onclick = () => { record(); S.bars.push([]); save(); render(); };
+  $('#write').onclick = () => { S.write = !S.write; save(); render(); };
+  $('#check').onclick = () => { S.check = !S.check; save(); render(); };
+  $('#play').onclick = () => (playing ? (stopPlay(), render()) : startPlay());
+  $('#loop').onclick = () => { S.loop = !S.loop; save(); render(); };
+  $('#undo').onclick = undo; $('#redo').onclick = redo;
+  $('#clearbar').onclick = () => { record(); S.bars[S.cur] = []; sel = null; save(); render(); };
+  $('#send').onclick = () => { Lab.report(describe()); msgText = 'Sent to the chat.'; render(); };
+  document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
+  document.querySelectorAll('[data-col]').forEach((c) => {
+    c.onclick = (e) => {
+      const nt = e.target.closest('[data-voice]');
+      S.cur = Number(c.dataset.col);
+      sel = nt ? { bar: S.cur, voice: Number(nt.dataset.voice) } : null;
+      if (nt) { const s = sortedBar(S.cur); Lab.play([s[sel.voice]], { duration: 0.6 }); }
+      else if (S.bars[S.cur].length) Lab.play(S.bars[S.cur]);
+      save(); render();
+    };
+  });
+}
+const sortedBar = (b) => S.bars[b].slice().sort((x, y) => midiOf(x) - midiOf(y));
+
+// ---- editing a selected note ----
+function moveSel(dir, semitone) {
+  if (!sel) return;
+  const s = sortedBar(sel.bar);
+  const p = s[sel.voice]; if (!p) return;
+  let m = midiOf(p);
+  if (semitone) m += dir;
+  else { do { m += dir; } while (!scale.some((n) => n.pc === mod(m, 12))); }
+  record();
+  s[sel.voice] = spell(m);
+  const moved = s[sel.voice];
+  S.bars[sel.bar] = s.sort((x, y) => midiOf(x) - midiOf(y));
+  sel.voice = S.bars[sel.bar].indexOf(moved);
+  Lab.play([moved], { duration: 0.5 });
+  save(); render();
+}
+function deleteSel() {
+  if (!sel) return;
+  record();
+  const s = sortedBar(sel.bar); s.splice(sel.voice, 1); S.bars[sel.bar] = s; sel = null;
+  save(); render();
+}
+
+// ---- input: chords from the keyboard are written when every key is released ----
+let chordBuf = new Set();
+Lab.onNotes((held) => {
+  if (!S.write) return;
+  held.forEach((m) => chordBuf.add(m));
+  if (held.length || !chordBuf.size) return;
+  const notes = [...chordBuf].sort((a, b) => a - b).map(spell);
+  chordBuf = new Set();
+  record();
+  S.bars[S.cur] = notes;
+  msgText = `Bar ${S.cur + 1}: ${analyse(notes) || '?'}`;
+  sel = null;
+  if (S.cur < S.bars.length - 1) S.cur++;
+  save(); render();
+});
+window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { (e.shiftKey ? redo : undo)(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (sel && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { moveSel(e.code === 'ArrowUp' ? 1 : -1, e.shiftKey); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (sel && e.code === 'Delete') { deleteSel(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+    S.cur = Math.max(0, Math.min(S.bars.length - 1, S.cur + (e.code === 'ArrowRight' ? 1 : -1))); sel = null;
+    save(); render(); e.preventDefault(); e.stopImmediatePropagation();
+  }
+}, true);
+Lab.onAction((a) => {
+  if (a === 'undo') (sel ? deleteSel() : undo());
+  else if (a === 'next') { S.cur = Math.min(S.bars.length - 1, S.cur + 1); sel = null; save(); render(); }
+  else if (a === 'clear') { record(); S.bars[S.cur] = []; sel = null; save(); render(); }
+  else if (a === 'hear') (playing ? (stopPlay(), render()) : startPlay());
+});
+
+Lab.setKey(S.tonic, S.mode);
+render();
+</script>
+</body>
+</html>
