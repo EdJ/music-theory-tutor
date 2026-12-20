@@ -20,7 +20,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
   button.on { border-color: var(--accent); background: var(--accent-soft); }
   button:disabled { opacity: .4; cursor: default; }
-  .staffbox svg { width: 100%; height: auto; display: block; max-height: 42vh; }
+  .staffbox svg { width: 100%; height: auto; display: block; max-height: 42vh; cursor: crosshair; }
   .bars { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
   .col { min-width: 74px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
   .col.cur { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
@@ -281,10 +281,76 @@ function render() {
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves.</div>') : ''}
     <div class="msg">${msgText}</div>
-    <div class="help">Play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
+    <div class="help">Click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
   bind();
 }
+// ---- entry on the staff: click a line or space in a bar to add that note; click a note to select it,
+// click the selected note again to remove it. Geometry mirrors Lab.grandStaff (G=10, treble E4 line at y=74,
+// bass G2 line at y=174; bars start after the key signature). ----
+const GEO = { tBot: 74, bTop: 134, bBot: 174, half: 5 };
+function staffGeometry(svg) {
+  const { sharps, flats } = sigCount();
+  const width = svg.viewBox.baseVal.width;
+  const start = Math.max(46 + sharps * 11 + flats * 10 + 14, 72);
+  return { start, bar: (width - start) / S.bars.length };
+}
+function hitStaff(svg, e) {
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const { start, bar } = staffGeometry(svg);
+  if (p.x < start) return null;
+  const bi = Math.floor((p.x - start) / bar);
+  if (bi < 0 || bi >= S.bars.length) return null;
+  const treble = p.y < (GEO.tBot + GEO.bTop) / 2;
+  const step = treble ? Math.round((GEO.tBot - p.y) / GEO.half) : Math.round((GEO.bBot - p.y) / GEO.half) - 12;
+  const n = step + 2; // steps above C4
+  const li = mod(n, 7), oct = 4 + Math.floor(n / 7);
+  const letter = LETTERS[li];
+  const acc = (scale.find((x) => x.letter === letter) || { acc: 0 }).acc;
+  return { bi, letter, oct, acc, x: start + bar * (bi + 0.5), y: treble ? GEO.tBot - step * GEO.half : GEO.bBot - (step + 12) * GEO.half };
+}
+function bindStaff() {
+  const svg = document.querySelector('.staffbox svg');
+  if (!svg) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  const ghost = document.createElementNS(NS, 'ellipse');
+  ghost.setAttribute('rx', '6.5'); ghost.setAttribute('ry', '4.6');
+  ghost.setAttribute('fill', 'none'); ghost.setAttribute('stroke', 'currentColor'); ghost.setAttribute('stroke-width', '2');
+  ghost.setAttribute('opacity', '0'); ghost.style.pointerEvents = 'none';
+  svg.append(ghost);
+  svg.addEventListener('mousemove', (e) => {
+    const h = hitStaff(svg, e);
+    if (!h) { ghost.setAttribute('opacity', '0'); return; }
+    ghost.setAttribute('cx', h.x); ghost.setAttribute('cy', h.y);
+    ghost.setAttribute('transform', `rotate(-20 ${h.x} ${h.y})`);
+    ghost.setAttribute('opacity', '.35');
+  });
+  svg.addEventListener('mouseleave', () => ghost.setAttribute('opacity', '0'));
+  svg.addEventListener('click', (e) => {
+    const h = hitStaff(svg, e);
+    if (!h) return;
+    S.cur = h.bi;
+    const s = sortedBar(h.bi);
+    // an existing note on this line/space (any accidental)?
+    const vi = s.findIndex((p) => { const q = parseP(p); return q.letter === h.letter && q.oct === h.oct; });
+    if (vi >= 0) {
+      if (sel && sel.bar === h.bi && sel.voice === vi) { deleteSel(); return; }
+      sel = { bar: h.bi, voice: vi };
+      Lab.play([s[vi]], { duration: 0.6 });
+      save(); render(); return;
+    }
+    const pitch = `${h.letter}${ACC_ASCII[h.acc]}${h.oct}`;
+    record();
+    S.bars[h.bi] = [...s, pitch].sort((x, y) => midiOf(x) - midiOf(y));
+    sel = { bar: h.bi, voice: S.bars[h.bi].indexOf(pitch) };
+    Lab.play([pitch], { duration: 0.6 });
+    msgText = '';
+    save(); render();
+  });
+}
+
 function bind() {
+  bindStaff();
   const onChange = (id, fn) => { $(id).onchange = (e) => { fn(e.target.value); save(); render(); }; };
   onChange('#tonic', (v) => { S.tonic = v; setScale(); Lab.setKey(S.tonic, S.mode); });
   onChange('#mode', (v) => { S.mode = v; setScale(); Lab.setKey(S.tonic, S.mode); });
