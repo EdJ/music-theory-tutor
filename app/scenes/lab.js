@@ -144,11 +144,11 @@
     return `<svg class="staff" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Staff">${out.join('')}</svg>`;
   }
 
-  /* grandStaff({ sharps, flats, chords, width, split })
+  /* grandStaff({ sharps, flats, chords, width, split, bassLowest })
    *   chords: [{ notes:["C3","E4","G4"], label:"C" }, ...] drawn as whole-note chords, one per bar.
    *   The lowest note of each chord always goes on the bass staff; the rest go on the treble staff from `split`
-   *   (default "C4") upwards. Accidentals are drawn when a note differs from the key signature. */
-  function grandStaff({ sharps = 0, flats = 0, chords = [], width = 420, split = 'C4' } = {}) {
+   *   (default "C4") upwards; bassLowest: false places every note by pitch alone. Accidentals are drawn when a note differs from the key signature. */
+  function grandStaff({ sharps = 0, flats = 0, chords = [], width = 420, split = 'C4', bassLowest = true } = {}) {
     const G = 10, T_TOP = 34, T_BOT = T_TOP + 4 * G, B_TOP = T_BOT + 6 * G, B_BOT = B_TOP + 4 * G;
     const hasLabels = chords.some((c) => c && c.label != null);
     const H = B_BOT + 34 + (hasLabels ? 16 : 0);
@@ -190,7 +190,7 @@
       const list = (c.notes || []).map((n) => (typeof n === 'string' ? { pitch: n } : n))
         .map((n) => ({ ...n, ...stepOf(n.pitch), letter: n.pitch[0] }))
         .sort((a, b) => a.step - b.step);
-      list.forEach((n, i) => { n.bass = i === 0 || n.step < splitStep; });
+      list.forEach((n, i) => { n.bass = (bassLowest && i === 0) || n.step < splitStep; });
       for (const onBass of [true, false]) {
         const yf = onBass ? yB : yT;
         const notes = list.filter((n) => n.bass === onBass).map((n) => ({ ...n, st: onBass ? n.step + 12 : n.step }));

@@ -20,7 +20,8 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-color); }
   button.on { border-color: var(--accent); background: var(--accent-soft); }
   button:disabled { opacity: .4; cursor: default; }
-  .staffbox svg { width: 100%; height: auto; display: block; max-height: 42vh; cursor: crosshair; }
+  .staffbox svg { width: 100%; height: auto; display: block; max-height: 64vh; cursor: crosshair; }
+  .bars[hidden] { display: none; }
   .bars { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
   .col { min-width: 74px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
   .col.cur { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
@@ -107,7 +108,7 @@ function autoVoice(d) {
 }
 function fresh() {
   const st = { tonic: TONICS.includes(P.tonic) ? P.tonic : 'C', mode: P.mode === 'minor' ? 'minor' : 'major', bpm: P.bpm || 72,
-    bars: [], cur: 0, check: false, loop: false, write: true };
+    bars: [], cur: 0, check: false, loop: false, write: true, list: false };
   return st;
 }
 let S = fresh();
@@ -246,7 +247,7 @@ function render() {
     return { label: analyse(s), notes: s.map((p, vi) => ({ pitch: p,
       color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })) };
   });
-  const width = Math.max(420, 90 + S.bars.length * 92);
+  const width = Math.max(360, 80 + S.bars.length * 66); // narrow bars = a bigger staff on screen
   const maxV = Math.max(4, ...S.bars.map((b) => b.length));
   $('#app').innerHTML = `
     <div class="top">
@@ -257,10 +258,11 @@ function render() {
       <label>Bars <button id="less" ${S.bars.length <= 1 ? 'disabled' : ''}>−</button> ${S.bars.length} <button id="more" ${S.bars.length >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves">Check</button>
+      <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
     </div>
     ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
-    <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords })}</div>
-    <div class="bars">${S.bars.map((b, bi) => {
+    <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords, bassLowest: false })}</div>
+    <div class="bars" ${S.list ? '' : 'hidden'}>${S.bars.map((b, bi) => {
       const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
       const cells = s.map((p, vi) => ({ p, vi })).reverse().map(({ p, vi }) => {
         const q = prettyP(p);
@@ -318,6 +320,14 @@ function bindStaff() {
   ghost.setAttribute('fill', 'none'); ghost.setAttribute('stroke', 'currentColor'); ghost.setAttribute('stroke-width', '2');
   ghost.setAttribute('opacity', '0'); ghost.style.pointerEvents = 'none';
   svg.append(ghost);
+  // the current bar: a faint band behind the notes
+  const { start, bar } = staffGeometry(svg);
+  const band = document.createElementNS(NS, 'rect');
+  band.setAttribute('x', start + bar * S.cur + 2); band.setAttribute('width', bar - 4);
+  band.setAttribute('y', 20); band.setAttribute('height', GEO.bBot + 10 - 20);
+  band.setAttribute('rx', 6); band.setAttribute('fill', getComputedStyle(document.body).getPropertyValue('--blue').trim() || '#5aa9ff');
+  band.setAttribute('opacity', '.1'); band.style.pointerEvents = 'none';
+  svg.prepend(band);
   svg.addEventListener('mousemove', (e) => {
     const h = hitStaff(svg, e);
     if (!h) { ghost.setAttribute('opacity', '0'); return; }
@@ -359,6 +369,7 @@ function bind() {
   $('#more').onclick = () => { record(); S.bars.push([]); save(); render(); };
   $('#write').onclick = () => { S.write = !S.write; save(); render(); };
   $('#check').onclick = () => { S.check = !S.check; save(); render(); };
+  $('#list').onclick = () => { S.list = !S.list; save(); render(); };
   $('#play').onclick = () => (playing ? (stopPlay(), render()) : startPlay());
   $('#loop').onclick = () => { S.loop = !S.loop; save(); render(); };
   $('#undo').onclick = undo; $('#redo').onclick = redo;
