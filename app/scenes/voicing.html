@@ -316,7 +316,7 @@ function render() {
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
     <div class="msg">${msgText}</div>
-    <div class="help">🎧 Audition on: click a bar to hear it, Shift-click to play from there. Audition off: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
+    <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
   bind();
 }
 // ---- entry on the staff: click a line or space in a bar to add that note; click a note to select it,
@@ -369,18 +369,29 @@ function bindStaff() {
   svg.prepend(band);
   svg.addEventListener('mousemove', (e) => {
     const h = hitStaff(svg, e);
-    if (!h || S.audition) { ghost.setAttribute('opacity', '0'); return; }
+    if (!h || S.audition || e.shiftKey || e.metaKey || e.ctrlKey) { ghost.setAttribute('opacity', '0'); return; }
     ghost.setAttribute('cx', h.x); ghost.setAttribute('cy', h.y);
     ghost.setAttribute('transform', `rotate(-20 ${h.x} ${h.y})`);
     ghost.setAttribute('opacity', '.35');
   });
   svg.addEventListener('mouseleave', () => ghost.setAttribute('opacity', '0'));
+  // On a Mac, Ctrl-click is a right-click and never reaches 'click': treat it as "play from here".
+  svg.addEventListener('contextmenu', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const h = hitStaff(svg, e);
+    if (h) { S.cur = h.bi; sel = null; startPlay(h.bi); }
+  });
   svg.addEventListener('click', (e) => {
     const h = hitStaff(svg, e);
     if (!h) return;
-    if (S.audition) { // listen, don't edit
-      S.cur = h.bi;
-      if (e.shiftKey) startPlay(h.bi);
+    // Listening without editing: ⌘/Ctrl-click plays from this bar; Shift-click hears this bar's chord.
+    // With 🎧 Audition on, a plain click hears the chord and Shift-click plays from the bar.
+    const playFrom = e.metaKey || e.ctrlKey || (S.audition && e.shiftKey);
+    const hear = !playFrom && (S.audition || e.shiftKey);
+    if (playFrom || hear) {
+      S.cur = h.bi; sel = null;
+      if (playFrom) startPlay(h.bi);
       else { stopPlay(); if (S.bars[h.bi].length) { Lab.play(S.bars[h.bi], { duration: 1.2 }); Lab.highlight(S.bars[h.bi], analyse(S.bars[h.bi])); } save(); render(); }
       return;
     }

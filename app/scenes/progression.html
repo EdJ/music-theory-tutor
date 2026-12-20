@@ -120,10 +120,16 @@ function paint(d, it, active) {
   const svg = box.querySelector('.staffbox svg');
   if (!svg) return;
   svg.style.cursor = 'pointer';
+  svg.addEventListener('contextmenu', (e) => { // Mac Ctrl-click = right-click: play from here
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const i = Lab.grandStaffChordAt(svg, e, { sharps: ex.sharps || 0, flats: ex.flats || 0, chords: it.chords });
+    if (i >= 0) playSeq(it, d, i);
+  });
   svg.addEventListener('click', (e) => {
     const i = Lab.grandStaffChordAt(svg, e, { sharps: ex.sharps || 0, flats: ex.flats || 0, chords: it.chords });
     if (i < 0) return;
-    if (e.shiftKey) playSeq(it, d, i);
+    if (e.shiftKey || e.metaKey || e.ctrlKey) playSeq(it, d, i);
     else { d._token = (d._token || 0) + 1; const c = it.chords[i]; paint(d, it, i); Lab.highlight(c.notes, c.name); Lab.play(c.notes); }
   });
 }
@@ -131,7 +137,7 @@ function paint(d, it, active) {
 function render() {
   const app = document.getElementById('app');
   const viewBtns = showNotes ? `<span class="views">${VIEWS.map(([v, l]) => `<button data-view="${v}" class="${v === view ? 'on' : ''}">${l}</button>`).join('')}</span>` : '';
-  app.innerHTML = `<div class="head"><h2>${ex.title || 'Progressions'}</h2>${viewBtns}</div>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}${view === 'staff' ? '<p class="prompt" style="color:var(--muted);font-size:12.5px">Click a bar to hear it · Shift-click to play from there</p>' : ''}<div class="items"></div>`;
+  app.innerHTML = `<div class="head"><h2>${ex.title || 'Progressions'}</h2>${viewBtns}</div>${ex.prompt ? `<p class="prompt">${ex.prompt}</p>` : ''}${view === 'staff' ? '<p class="prompt" style="color:var(--muted);font-size:12.5px">Click a chord to hear it · Shift- or ⌘-click to play from there</p>' : ''}<div class="items"></div>`;
   const box = app.querySelector('.items');
   ex.items.forEach((it) => {
     const d = document.createElement('div');
