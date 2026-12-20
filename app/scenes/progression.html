@@ -36,6 +36,7 @@
   .col .nt .o { color: var(--muted); font-size: 11px; }
   .stack .arrow { align-self: center; }
   .staffbox { margin-bottom: 8px; }
+  .chord.on, .col.on { outline: 2px solid var(--accent); }
   .staffbox svg { width: 100%; max-width: 640px; height: auto; display: block; }
 </style>
 </head>
@@ -44,6 +45,7 @@
 <script src="lab.js"></script>
 <script>
 /* params: { title, prompt, showNotes (default true), view ('line' | 'stack' | 'staff'; the learner can switch),
+ *           chords may carry beats (4 = whole bar, default; 2 = half a bar, so two chords share a bar on the staff),
  *           sharps, flats (key signature for the staff view), items: [{ label, chords: [{ name, notes:["G2","F3","B3","D4"] }, ...] }] }
  * Voice buttons play voice i through every chord in turn (voices are listed bottom to top). */
 const T = Lab.theory;
@@ -61,38 +63,69 @@ const showNotes = ex.showNotes !== false;
 const VIEWS = [['line', 'Line'], ['stack', 'Stacked'], ['staff', 'Staff']];
 let view = (Lab.state && Lab.state.view) || ex.view || 'line';
 const octOf = (p) => (/(-?\d)$/.exec(p) || [])[1] || '';
-function chordsView(it) {
+const ACCENT = () => getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#e0a040'; // SVG attrs can't use var()
+// active = index of the chord sounding now (the playhead), or -1
+function chordsView(it, active = -1) {
   if (!showNotes) view = 'line';
   if (view === 'staff') {
-    const width = Math.max(300, 90 + it.chords.length * 78);
-    return `<div class="staffbox">${Lab.grandStaff({ sharps: ex.sharps || 0, flats: ex.flats || 0, width, chords: it.chords.map((c) => ({ notes: c.notes, label: c.name })) })}</div>`;
+    const nBars = Lab.grandStaffLayout ? Lab.grandStaffLayout(it.chords).bars : it.chords.length;
+    const width = Math.max(300, 90 + nBars * 84);
+    const col = ACCENT();
+    return `<div class="staffbox">${Lab.grandStaff({ sharps: ex.sharps || 0, flats: ex.flats || 0, width,
+      chords: it.chords.map((c, ci) => ({ notes: ci === active ? c.notes.map((p) => ({ pitch: p, color: col })) : c.notes, label: c.name, beats: c.beats })) })}</div>`;
   }
   if (view === 'stack') {
-    return `<div class="stack">${it.chords.map((c) => `<div class="col"><div class="nm">${c.name}</div>${
+    return `<div class="stack">${it.chords.map((c, ci) => `<div class="col${ci === active ? ' on' : ''}"><div class="nm">${c.name}</div>${
       c.notes.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => `<div class="nt${i === 0 ? ' bass' : ''}">${pretty(p)}<span class="o">${octOf(p)}</span></div>`).join('')
     }</div>`).join('<span class="arrow">→</span>')}</div>`;
   }
-  return `<div class="chords">${it.chords.map((c) => `<span class="chord">${c.name}${showNotes ? `<small>${c.notes.map(pretty).join(' ')}</small>` : ''}</span>`).join('<span class="arrow">→</span>')}</div>`;
+  return `<div class="chords">${it.chords.map((c, ci) => `<span class="chord${ci === active ? ' on' : ''}">${c.name}${showNotes ? `<small>${c.notes.map(pretty).join(' ')}</small>` : ''}</span>`).join('<span class="arrow">→</span>')}</div>`;
 }
 const pretty = (p) => { const m = /^([A-G](?:bb|b|#|x)?)(-?\d)$/.exec(p); return m ? T.pretty(T.parse(m[1])) : p; };
 const voiceNames = (n) => (n === 4 ? ['Bass', 'Voice 2', 'Voice 3', 'Top'] : Array.from({ length: n }, (_, i) => (i === 0 ? 'Bass' : i === n - 1 ? 'Top' : `Voice ${i + 1}`)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function playSeq(chords, { arp = false } = {}) {
-  for (const c of chords) {
+// Each item keeps its own play token: starting a new playback cancels the one already running.
+async function playSeq(it, d, from = 0, { arp = false } = {}) {
+  const token = (d._token = (d._token || 0) + 1);
+  for (let i = from; i < it.chords.length; i++) {
+    if (d._token !== token) return;
+    const c = it.chords[i];
+    paint(d, it, i);
     Lab.highlight(c.notes, c.name);
-    Lab.play(c.notes, { arp });
-    await sleep(arp ? 300 * c.notes.length + 500 : 1300);
+    const len = (c.beats > 0 ? Math.min(4, c.beats) : 4) / 4;
+    Lab.play(c.notes, arp ? { arp } : { duration: Math.max(0.6, 1.25 * len) });
+    await sleep(arp ? 300 * c.notes.length + 500 : Math.max(650, 1300 * len));
   }
+  if (d._token === token) paint(d, it, -1);
 }
-async function playVoice(chords, i) {
-  for (const c of chords) {
-    const p = c.notes[i];
+async function playVoice(it, d, v) {
+  const token = (d._token = (d._token || 0) + 1);
+  for (let i = 0; i < it.chords.length; i++) {
+    if (d._token !== token) return;
+    const c = it.chords[i];
+    const p = c.notes[v];
     if (!p) continue;
-    Lab.highlight([p], `${c.name}: ${voiceNames(c.notes.length)[i].toLowerCase()}`);
+    paint(d, it, i);
+    Lab.highlight([p], `${c.name}: ${voiceNames(c.notes.length)[v].toLowerCase()}`);
     Lab.play([p]);
     await sleep(750);
   }
+  if (d._token === token) paint(d, it, -1);
+}
+// Redraw one item's chord display with the playhead on chord `active`, and re-bind the staff clicks.
+function paint(d, it, active) {
+  const box = d.querySelector('.view');
+  box.innerHTML = chordsView(it, active);
+  const svg = box.querySelector('.staffbox svg');
+  if (!svg) return;
+  svg.style.cursor = 'pointer';
+  svg.addEventListener('click', (e) => {
+    const i = Lab.grandStaffChordAt(svg, e, { sharps: ex.sharps || 0, flats: ex.flats || 0, chords: it.chords });
+    if (i < 0) return;
+    if (e.shiftKey) playSeq(it, d, i);
+    else { d._token = (d._token || 0) + 1; const c = it.chords[i]; paint(d, it, i); Lab.highlight(c.notes, c.name); Lab.play(c.notes); }
+  });
 }
 
 function render() {
@@ -103,31 +136,20 @@ function render() {
   ex.items.forEach((it) => {
     const d = document.createElement('div');
     d.className = 'item';
-    const chordsHtml = chordsView(it);
     const nv = Math.max(...it.chords.map((c) => c.notes.length));
-    d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}${chordsHtml}
+    d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}<div class="view"></div>
       <div class="row"><button class="primary" data-a="play">▶ Play</button><button data-a="arp">▶ Slowly, note by note</button></div>
       <div class="row"><span class="k">Follow one voice:</span>${voiceNames(nv).map((v, i) => `<button data-v="${i}">${v}</button>`).join('')}</div>`;
-    d.querySelectorAll('button').forEach((b) => {
+    paint(d, it, -1);
+    d.querySelectorAll('.row button').forEach((b) => {
       b.onclick = async () => {
         b.classList.add('playing');
-        if (b.dataset.a === 'play') await playSeq(it.chords);
-        else if (b.dataset.a === 'arp') await playSeq(it.chords, { arp: true });
-        else await playVoice(it.chords, Number(b.dataset.v));
+        if (b.dataset.a === 'play') await playSeq(it, d);
+        else if (b.dataset.a === 'arp') await playSeq(it, d, 0, { arp: true });
+        else await playVoice(it, d, Number(b.dataset.v));
         b.classList.remove('playing');
       };
     });
-    // Staff view: click a bar to hear its chord, Shift-click to play from that bar.
-    const svg = d.querySelector('.staffbox svg');
-    if (svg) {
-      svg.style.cursor = 'pointer';
-      svg.addEventListener('click', (e) => {
-        const i = Lab.grandStaffBarAt(svg, e, { sharps: ex.sharps || 0, flats: ex.flats || 0, count: it.chords.length });
-        if (i < 0) return;
-        if (e.shiftKey) playSeq(it.chords.slice(i));
-        else { const c = it.chords[i]; Lab.highlight(c.notes, c.name); Lab.play(c.notes); }
-      });
-    }
     box.append(d);
   });
   app.querySelectorAll('[data-view]').forEach((b) => {

@@ -22,6 +22,7 @@
  *   Lab.staff({sharps, flats, notes, ...})        SVG string: treble staff with key signature + notes (see staff())
  *   Lab.grandStaff({sharps, flats, chords, ...})  SVG string: grand staff, one chord per bar (see grandStaff())
  *   Lab.grandStaffBarAt(svg, event, {sharps, flats, count})  which bar of a drawn grand staff was clicked (-1 if none)
+ *   Lab.grandStaffChordAt(svg, event, {sharps, flats, chords}) which chord (chords may have beats: 2 = half a bar)
  */
 (function () {
   const send = (msg) => parent.postMessage({ lab: true, ...msg }, '*');
@@ -148,7 +149,8 @@
   }
 
   /* grandStaff({ sharps, flats, chords, width, split, bassLowest })
-   *   chords: [{ notes:["C3","E4","G4"], label:"C" }, ...] drawn as whole-note chords, one per bar.
+   *   chords: [{ notes:["C3","E4","G4"], label:"C", beats? }, ...] drawn one per bar, or several per bar when
+   *   they have `beats` (4 = whole bar, the default; 2 = half).
    *   The lowest note of each chord always goes on the bass staff; the rest go on the treble staff from `split`
    *   (default "C4") upwards; bassLowest: false places every note by pitch alone. Accidentals are drawn when a note differs from the key signature. */
   function grandStaff({ sharps = 0, flats = 0, chords = [], width = 420, split = 'C4', bassLowest = true } = {}) {
@@ -186,10 +188,11 @@
     ['B', 'E', 'A', 'D', 'G', 'C', 'F'].slice(0, flats).forEach((l) => { sigAcc[l] = -1; });
     const splitStep = stepOf(split).step;
     const start = Math.max(x + 14, 72);
-    const bar = chords.length ? (width - start) / chords.length : 0;
+    const { pos, bars: nBars } = grandStaffLayout(chords);
+    const bar = nBars ? (width - start) / nBars : 0;
+    for (let b = 1; b < nBars; b++) out.push(`<line x1="${start + bar * b}" x2="${start + bar * b}" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".35"/>`);
     chords.forEach((c, ci) => {
-      const cx = start + bar * (ci + 0.5);
-      if (ci > 0) out.push(`<line x1="${start + bar * ci}" x2="${start + bar * ci}" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".35"/>`);
+      const cx = start + bar * (pos[ci].bar + (pos[ci].off + pos[ci].beats / 2) / 4);
       const list = (c.notes || []).map((n) => (typeof n === 'string' ? { pitch: n } : n))
         .map((n) => ({ ...n, ...stepOf(n.pitch), letter: n.pitch[0] }))
         .sort((a, b) => a.step - b.step);
@@ -217,6 +220,34 @@
       if (c.label != null) out.push(`<text x="${cx}" y="${H - 6}" font-size="13" font-weight="600" text-anchor="middle" fill="currentColor" fill-opacity=".8" font-family="${ACC_FONT}">${escXml(c.label)}</text>`);
     });
     return `<svg class="staff grand" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Grand staff">${out.join('')}</svg>`;
+  }
+
+  /* grandStaffLayout(chords) -> { pos: [{bar, off, beats}], bars }: chords fill 4/4 bars by their `beats`
+   * (default 4 = a whole bar; 2 = half a bar, so two chords share it). */
+  function grandStaffLayout(chords) {
+    let b = 0, acc = 0;
+    const pos = chords.map((c) => {
+      const beats = c && c.beats > 0 ? Math.min(4, c.beats) : 4;
+      if (acc > 0 && acc + beats > 4 + 1e-9) { b++; acc = 0; }
+      const p = { bar: b, off: acc, beats };
+      acc += beats;
+      if (acc >= 4 - 1e-9) { b++; acc = 0; }
+      return p;
+    });
+    return { pos, bars: acc > 0 ? b + 1 : b };
+  }
+  // grandStaffChordAt(svg, event, {sharps, flats, chords}) -> index of the chord under the pointer, or -1
+  function grandStaffChordAt(svg, e, { sharps = 0, flats = 0, chords = [] } = {}) {
+    const { pos, bars } = grandStaffLayout(chords);
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const start = Math.max(46 + sharps * 11 + flats * 10 + 14, 72);
+    const barW = (svg.viewBox.baseVal.width - start) / bars;
+    const x = (p.x - start) / barW; // in bars
+    if (x < 0 || x >= bars) return -1;
+    const b = Math.floor(x), beat = (x - b) * 4;
+    const i = pos.findIndex((q) => q.bar === b && beat >= q.off && beat < q.off + q.beats);
+    return i >= 0 ? i : pos.findIndex((q) => q.bar === b);
   }
 
   /* grandStaffBarAt(svgEl, mouseEvent, { sharps, flats, count }) -> bar index under the pointer, or -1.
@@ -310,6 +341,8 @@
     staff,
     grandStaff,
     grandStaffBarAt,
+    grandStaffChordAt,
+    grandStaffLayout,
   };
   // Forward key presses so the computer-keyboard piano keeps working while the scene has focus.
   const typingIn = (t) => t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox'
