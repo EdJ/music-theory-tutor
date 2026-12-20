@@ -34,9 +34,19 @@ MAX_BODY = 2_000_000
 lock = threading.Lock()
 
 
+_cache = {"key": None, "msgs": []}
+
+
 def read_messages():
-    if not os.path.exists(LOG):
+    """The parsed log, re-read only when the file changes (the page and watcher poll every second or so).
+    Callers get a fresh list, but must not mutate the message dicts."""
+    try:
+        st = os.stat(LOG)
+    except FileNotFoundError:
         return []
+    key = (st.st_mtime_ns, st.st_size)
+    if _cache["key"] == key:
+        return list(_cache["msgs"])
     out = []
     with open(LOG, encoding="utf-8") as f:
         for line in f:
@@ -46,7 +56,8 @@ def read_messages():
                     out.append(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-    return out
+    _cache["key"], _cache["msgs"] = key, out
+    return list(out)
 
 
 def append_message(msg):

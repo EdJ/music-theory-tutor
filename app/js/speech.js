@@ -174,12 +174,13 @@ async function speakKokoro(text, my) {
   }
 }
 
-// Ask Kokoro to render a message ahead of time (results are cached), so 🔊 plays without waiting.
-// Requests queue behind each other in the worker; nothing is played.
+// Ask Kokoro to render the FIRST chunk of a message ahead of time (results are cached), so 🔊 starts
+// without waiting; the rest is rendered while it plays. Rendering whole messages kept the CPU busy after
+// every reply. Requests queue behind each other in the worker; nothing is played.
 let prefetchChain = Promise.resolve();
 export function prefetch(text) {
   if (kokoroDown) return;
-  const list = chunks(text);
+  const list = chunks(text).slice(0, 1);
   for (const c of list) {
     prefetchChain = prefetchChain.then(() => fetch('/api/tts', {
       method: 'POST',

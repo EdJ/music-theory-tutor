@@ -36,6 +36,9 @@ DEFAULT_VOICE = "af_heart"
 MODEL = "kokoro-v1.0.int8.onnx" if os.environ.get("KOKORO_MODEL") == "int8" else "kokoro-v1.0.onnx"
 _so = ort.SessionOptions()
 _so.log_severity_level = 3
+# Cap the threads so synthesis never takes the whole machine (the page stays responsive while it works).
+_so.intra_op_num_threads = int(os.environ.get("KOKORO_THREADS", "2"))
+_so.inter_op_num_threads = 1
 _session = ort.InferenceSession(os.path.join(MODEL_DIR, MODEL), _so, providers=["CPUExecutionProvider"])
 kokoro = Kokoro.from_session(_session, os.path.join(MODEL_DIR, "voices-v1.0.bin"))
 VOICES = sorted(kokoro.get_voices())
