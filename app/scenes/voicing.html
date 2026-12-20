@@ -130,8 +130,10 @@ const undo = () => restore(undoStack, redoStack);
 const redo = () => restore(redoStack, undoStack);
 
 // ---- analysis: Roman numerals with inversion figures ----
-function analyse(notes) {
-  if (!notes.length) return '';
+const analyse = (notes) => chordInfo(notes).label;
+// chordInfo(notes) -> { label: "ii42", root: pc, seventh: pc | null }
+function chordInfo(notes) {
+  if (!notes.length) return { label: '', root: null, seventh: null };
   const midis = notes.map(midiOf).sort((a, b) => a - b);
   const pcs = [...new Set(midis.map((m) => mod(m, 12)))];
   const bassPc = mod(midis[0], 12);
@@ -169,9 +171,9 @@ function analyse(notes) {
       fig = ['7', '65', '43', '42'][pos];
       if (sev === 11 && third === 4) q = 'maj';
     }
-    return `${pre}${num}${q}${fig}`;
+    return { label: `${pre}${num}${q}${fig}`, root: r, seventh: sev == null ? null : mod(r + sev, 12) };
   }
-  return '?';
+  return { label: '?', root: null, seventh: null };
 }
 
 // ---- check: parallel 5ths and octaves between neighbouring bars (same voice count) ----
@@ -190,6 +192,20 @@ function issues() {
       out.push(`Parallel ${kind}: ${vname(i, A.length)} and ${vname(j, A.length)}, bars ${b + 1}→${b + 2}`);
       [[b, i], [b, j], [b + 1, i], [b + 1, j]].forEach(([x, y]) => bad.add(`${x}:${y}`));
     }
+  }
+  // a chord 7th should resolve DOWN by step (a semitone or a tone) in the same voice
+  for (let b = 0; b + 1 < S.bars.length; b++) {
+    const A = S.bars[b].map(midiOf).sort((x, y) => x - y), B = S.bars[b + 1].map(midiOf).sort((x, y) => x - y);
+    const info = chordInfo(S.bars[b]);
+    if (info.seventh == null || !A.length || A.length !== B.length) continue;
+    A.forEach((m, i) => {
+      if (mod(m, 12) !== info.seventh) return;
+      const d = B[i] - m;
+      if (d === -1 || d === -2) return;
+      const how = d === 0 ? 'stays put' : d > 0 ? `goes up ${d === 1 ? 'a semitone' : d === 2 ? 'a tone' : 'by leap'}` : 'leaps down';
+      out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${b + 1} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
+      bad.add(`${b}:${i}`);
+    });
   }
   return { out, bad };
 }
@@ -257,7 +273,7 @@ function render() {
       <label>Tempo <input id="bpm" type="number" min="30" max="200" value="${S.bpm}"></label>
       <label>Bars <button id="less" ${S.bars.length <= 1 ? 'disabled' : ''}>−</button> ${S.bars.length} <button id="more" ${S.bars.length >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
-      <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves">Check</button>
+      <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
       <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
     </div>
     ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
@@ -282,7 +298,7 @@ function render() {
       <button id="send">Send to Claude</button>
       <button id="attach" title="Send this with your next chat message, so you can add notes">📎 Attach to next message</button>
     </div>
-    ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves.</div>') : ''}
+    ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
     <div class="msg">${msgText}</div>
     <div class="help">Click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
   bind();
