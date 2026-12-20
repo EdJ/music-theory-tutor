@@ -36,6 +36,11 @@
   .col .nt .o { color: var(--muted); font-size: 11px; }
   .stack .arrow { align-self: center; }
   .staffbox { margin-bottom: 8px; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin: 2px 0 4px; }
+  .chip { display: inline-flex; border: 1px solid var(--accent-line); border-radius: 7px; overflow: hidden; }
+  .chip button { border: 0; border-radius: 0; padding: 2px 8px; background: var(--soft); font-size: 13px; }
+  .chip button.from { border-left: 1px solid var(--accent-line); color: var(--muted); padding: 2px 6px; }
+  .chip button:hover { background: var(--panel-2); }
   .staffbox svg { width: 100%; max-width: 640px; height: auto; display: block; }
 </style>
 </head>
@@ -106,12 +111,15 @@ function render() {
     const chordsHtml = chordsView(it);
     const nv = Math.max(...it.chords.map((c) => c.notes.length));
     d.innerHTML = `${it.label ? `<h3>${it.label}</h3>` : ''}${chordsHtml}
+      <div class="chips" title="Click a chord to hear it; ▶ plays from that chord to the end">${it.chords.map((c, ci) => `<span class="chip"><button data-c="${ci}">${c.name}</button><button class="from" data-from="${ci}" title="Play from here">▶</button></span>`).join('')}</div>
       <div class="row"><button class="primary" data-a="play">▶ Play</button><button data-a="arp">▶ Slowly, note by note</button></div>
       <div class="row"><span class="k">Follow one voice:</span>${voiceNames(nv).map((v, i) => `<button data-v="${i}">${v}</button>`).join('')}</div>`;
     d.querySelectorAll('button').forEach((b) => {
       b.onclick = async () => {
         b.classList.add('playing');
-        if (b.dataset.a === 'play') await playSeq(it.chords);
+        if (b.dataset.c != null) { const c = it.chords[Number(b.dataset.c)]; Lab.highlight(c.notes, c.name); Lab.play(c.notes); await sleep(900); }
+        else if (b.dataset.from != null) await playSeq(it.chords.slice(Number(b.dataset.from)));
+        else if (b.dataset.a === 'play') await playSeq(it.chords);
         else if (b.dataset.a === 'arp') await playSeq(it.chords, { arp: true });
         else await playVoice(it.chords, Number(b.dataset.v));
         b.classList.remove('playing');

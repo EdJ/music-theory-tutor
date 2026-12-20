@@ -22,6 +22,12 @@
   button:disabled { opacity: .4; cursor: default; }
   .staffbox svg { width: 100%; height: auto; display: block; max-height: 64vh; cursor: crosshair; }
   .bars[hidden] { display: none; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 2px; }
+  .chip { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
+  .chip.cur { border-color: var(--blue, #5aa9ff); }
+  .chip.now { background: var(--accent-soft); }
+  .chip button { border: 0; border-radius: 0; padding: 2px 8px; font-size: 13px; background: var(--panel-2); min-width: 44px; }
+  .chip button.from { border-left: 1px solid var(--line-2); color: var(--muted); padding: 2px 6px; min-width: 0; }
   .bars { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
   .col { min-width: 74px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
   .col.cur { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
@@ -278,6 +284,7 @@ function render() {
     </div>
     ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
     <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords, bassLowest: false })}</div>
+    <div class="chips" title="Click a bar to hear its chord (and select it); ▶ plays from that bar">${S.bars.map((b, bi) => `<span class="chip ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}"><button data-chip="${bi}">${bi + 1}${chords[bi].label ? ' · ' + chords[bi].label : ''}</button><button class="from" data-from="${bi}" title="Play from bar ${bi + 1}">▶</button></span>`).join('')}</div>
     <div class="bars" ${S.list ? '' : 'hidden'}>${S.bars.map((b, bi) => {
       const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
       const cells = s.map((p, vi) => ({ p, vi })).reverse().map(({ p, vi }) => {
@@ -398,6 +405,14 @@ function bind() {
     msgText = 'Attached: it will go with your next chat message.'; render();
   };
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
+  document.querySelectorAll('[data-chip]').forEach((b) => {
+    b.onclick = () => {
+      const bi = Number(b.dataset.chip); S.cur = bi; sel = null; stopPlay();
+      if (S.bars[bi].length) { Lab.play(S.bars[bi], { duration: 1.2 }); Lab.highlight(S.bars[bi], analyse(S.bars[bi])); }
+      save(); render();
+    };
+  });
+  document.querySelectorAll('[data-from]').forEach((b) => { b.onclick = () => startPlay(Number(b.dataset.from)); });
   document.querySelectorAll('[data-col]').forEach((c) => {
     c.onclick = (e) => {
       const nt = e.target.closest('[data-voice]');
