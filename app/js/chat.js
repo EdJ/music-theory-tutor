@@ -12,7 +12,7 @@
 //   { type: "reveal", label?, text }                                     hidden hint / answer
 //   { type: "svg", svg: "<svg…>", height? }                              custom diagram (sandboxed)
 //   { type: "html", html: "…", height? }                                 custom HTML (sandboxed, no JS)
-//   { type: "stage", scene?, params?, title?, text?, blocks? }          open on the Stage (auto when live)
+//   { type: "stage", scene?, params?, title?, text?, blocks?, temp? }   open on the Stage (auto when live; temp = one-off)
 //   { type: "think", tools?: ["chord","key"], off?: bool }              hide answers in the tools until the
 //                                                                        learner replies (off: lift it now)
 import { Keyboard } from './keyboard.js';
@@ -205,7 +205,7 @@ const BLOCKS = {
   stage(b, api) {
     const div = el('div', 'block stage-card');
     const label = b.title ?? (b.scene ? `Scene: ${b.scene}` : 'Lesson');
-    div.append(el('span', 'stage-card-title', `◧ ${inline(label)}`));
+    div.append(el('span', 'stage-card-title', `◧ ${b.temp ? 'Temporary: ' : ''}${inline(label)}`));
     div.append(button('Open on stage', () => api.openStage(b)));
     return div;
   },

@@ -33,7 +33,7 @@ Claude's messages can include `blocks`. Pitches are written with an octave, for 
 | `svg`      | `svg`, `height?` (shown in a sandboxed iframe)                                   |
 | `html`     | `html`, `height?` (sandboxed, scripts disabled)                                  |
 
-| `stage`    | `scene?`, `params?`, `title?`, `text?`, `blocks?` (opens on the Stage; it opens automatically when the message arrives live) |
+| `stage`    | `scene?`, `params?`, `title?`, `text?`, `blocks?`, `temp?` (opens on the Stage; it opens automatically when the message arrives live). `temp: true` makes it a one-off display for a single question: it has a Temporary badge and a Close button, saves no scene state, and closing it brings back the last non-temporary stage |
 | `key`      | `tonic` ("Bb"), `mode?` ("major"/"minor"), or `off: true`: marks that key's notes on the main keyboard (the badge under it names the key, its ♯/♭ count and notes) and spells played notes in it. The latest one in the log wins |
 
 ## Controls: MIDI map and shortcuts

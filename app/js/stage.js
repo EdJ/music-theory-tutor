@@ -3,6 +3,9 @@
 // open({ scene: "circle-of-fifths", params: {...}, title? })   -> loads scenes/<scene>.html in a
 //                                                                  sandboxed iframe (scripts only)
 // open({ title?, text?, blocks? })                              -> renders a written lesson
+// Either form can carry temp: true -> a one-off display for a single question: it shows a
+// "Temporary" badge with a Close button, saves no scene state, and closing it (or reloading
+// after it has been closed) brings back the last non-temporary stage.
 //
 // Scenes talk to the app through postMessage (see scenes/lab.js); messages from anything other
 // than the current scene frame are ignored.
@@ -11,6 +14,7 @@ import * as T from './theory.js';
 const SCENE_RE = /^[a-z0-9-]+$/;
 const OWN_TAB = new Set(['flashcards']); // scenes with a tab of their own stay out of the Stage picker
 const LAST_KEY = 'stage.last';
+const BASE_KEY = 'stage.base'; // last non-temporary stage, to return to when a temporary one closes
 const MAX_STATE = 200_000;
 
 // Small stable hash so each (scene, params) pair gets its own saved state.
@@ -27,11 +31,14 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
     <div class="stage-bar">
       <select class="stage-picker" aria-label="Scene"><option value="">Open a scene…</option></select>
       <span class="stage-title"></span>
+      <span class="stage-temp" hidden><span class="stage-temp-pill">Temporary</span><button type="button" class="stage-temp-close" title="Close and go back to the previous stage">✕ Close</button></span>
     </div>
     <div class="stage-body"><p class="hint">Nothing on stage yet. Pick a scene, or I'll send one from chat.</p></div>`;
   const body = root.querySelector('.stage-body');
   const picker = root.querySelector('.stage-picker');
   const titleEl = root.querySelector('.stage-title');
+  const tempEl = root.querySelector('.stage-temp');
+  const emptyHint = body.innerHTML;
   let frame = null;
   let frameKey = null; // localStorage key for the open scene's saved state
   let currentScene = ''; // picker selection, kept separately because the options load asynchronously
@@ -87,16 +94,21 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
   function open(spec = {}, { remember = true } = {}) {
     frame = null;
     frameKey = null;
+    const temp = spec.temp === true;
     if (remember) {
-      try { localStorage.setItem(LAST_KEY, JSON.stringify(spec)); } catch { /* quota: skip */ }
+      try {
+        localStorage.setItem(LAST_KEY, JSON.stringify(spec));
+        if (!temp) localStorage.setItem(BASE_KEY, JSON.stringify(spec));
+      } catch { /* quota: skip */ }
     }
+    tempEl.hidden = !temp;
     if (spec.scene) {
       if (!SCENE_RE.test(spec.scene)) throw new Error(`bad scene name "${spec.scene}"`);
       frame = document.createElement('iframe');
       frame.className = 'stage-frame';
       frame.setAttribute('sandbox', 'allow-scripts');
-      frameKey = stateKey(spec.scene, spec.params);
-      const saved = load(frameKey);
+      frameKey = temp ? null : stateKey(spec.scene, spec.params); // temporary scenes keep no state
+      const saved = frameKey ? load(frameKey) : null;
       const params = { ...(spec.params ?? {}), ...(saved != null ? { __state: saved } : {}) };
       frame.src = `scenes/${spec.scene}.html#${encodeURIComponent(JSON.stringify(params))}`;
       body.replaceChildren(frame);
@@ -134,6 +146,14 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
       picker.value = currentScene;
     } catch { /* server without the API: picker stays empty */ }
   }
+  // Close a temporary display: back to the last non-temporary stage, or the empty stage.
+  tempEl.querySelector('button').addEventListener('click', () => {
+    const base = load(BASE_KEY);
+    if (base && (base.scene || base.text || base.blocks)) { open(base); return; }
+    frame = null; frameKey = null; tempEl.hidden = true;
+    try { localStorage.removeItem(LAST_KEY); } catch { /* none */ }
+    body.innerHTML = emptyHint; currentScene = ''; picker.value = ''; titleEl.textContent = '';
+  });
   picker.addEventListener('focus', loadScenes); // pick up scenes Claude adds later
   picker.addEventListener('change', () => { if (picker.value) open({ scene: picker.value }); });
   loadScenes();
