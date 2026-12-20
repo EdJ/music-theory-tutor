@@ -186,6 +186,15 @@ const BLOCKS = {
     return div;
   },
 
+  // Something a scene attached to the learner's message (e.g. a voicing): title, text, optional stage spec.
+  attachment(b, api) {
+    const div = el('div', 'block attachment');
+    div.append(el('span', 'attachment-title', `📎 ${inline(b.title ?? 'Attachment')}`));
+    div.append(el('div', 'msg-text', renderText(String(b.text ?? ''))));
+    if (b.stage?.scene) div.append(button('Open on stage', () => api.openStage({ type: 'stage', ...b.stage })));
+    return div;
+  },
+
   reveal(b) {
     const div = el('div', 'block');
     const body = el('div', 'reveal-body', renderText(b.text));
@@ -256,6 +265,7 @@ export function initChat(root, api) {
         ${[['→', 'arrow'], ['°', 'diminished'], ['ø', 'half-diminished']]
           .map(([c, t]) => `<button type="button" class="acc" data-ins="${c}" title="${t}">${c}</button>`).join('')}
       </div>
+      <div class="pending-attach" hidden></div>
       <textarea rows="2" placeholder="Message Claude…  (Enter to send, Shift+Enter for a new line)"></textarea>
       <div class="chat-actions">
         <label><input type="checkbox" class="attach" checked> include what I'm playing / viewing</label>
@@ -268,6 +278,21 @@ export function initChat(root, api) {
   const form = root.querySelector('form');
   const input = root.querySelector('textarea');
   const status = (s) => { root.querySelector('.chat-status').textContent = s; };
+
+  // A pending attachment from a scene: shown as a chip above the box, sent with the next message.
+  let pending = null;
+  const chip = root.querySelector('.pending-attach');
+  const setPending = (a) => {
+    pending = a;
+    chip.hidden = !a;
+    chip.replaceChildren();
+    if (!a) return;
+    chip.append(el('span', '', `📎 ${esc(a.title)}`), el('span', 'hint', ' goes with your next message'));
+    const x = button('✕', () => setPending(null));
+    x.title = 'Remove the attachment';
+    chip.append(x);
+    input.focus();
+  };
 
   // Note pad: insert at the cursor without taking focus from the message box.
   const pad = root.querySelector('.note-pad');
@@ -402,8 +427,9 @@ export function initChat(root, api) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !pending) return;
     const body = { author: 'you', text };
+    if (pending) body.blocks = [{ type: 'attachment', ...pending }];
     if (root.querySelector('.attach').checked) body.context = api.snapshot();
     try {
       const r = await fetch('/api/messages', {
@@ -413,6 +439,7 @@ export function initChat(root, api) {
       });
       if (!r.ok) throw new Error(r.status);
       input.value = '';
+      setPending(null);
       api.clearLastPlayed?.(); // each message reports only what was played since the previous one
       poll();
     } catch {
@@ -431,4 +458,5 @@ export function initChat(root, api) {
 
   poll();
   setInterval(poll, 1500);
+  return { attach: (a) => setPending(a) };
 }

@@ -26,7 +26,7 @@ function hash(str) {
 const stateKey = (scene, params) => `sceneState:${scene}:${hash(JSON.stringify(params ?? {}))}`;
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
-export function initStage(root, { synth, setFocus, press, release, renderBlock, renderText, onOpen, onKey, onReport, onSetKey }) {
+export function initStage(root, { synth, setFocus, press, release, renderBlock, renderText, onOpen, onKey, onReport, onAttach, onSetKey }) {
   root.innerHTML = `
     <div class="stage-bar">
       <select class="stage-picker" aria-label="Scene"><option value="">Open a scene…</option></select>
@@ -73,6 +73,13 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
         case 'report':
           if (typeof d.text === 'string' && d.text.trim()) onReport?.(d.text.slice(0, 4000));
           break;
+        case 'attach': { // something for the learner's next chat message
+          if (typeof d.text !== 'string' || !d.text.trim()) break;
+          const st = d.stage && typeof d.stage === 'object' && SCENE_RE.test(String(d.stage.scene ?? ''))
+            ? { scene: d.stage.scene, params: d.stage.params ?? {} } : null;
+          onAttach?.({ title: String(d.title || 'Attachment').slice(0, 120), text: d.text.slice(0, 4000), stage: st });
+          break;
+        }
         case 'saveState': {
           const json = JSON.stringify(d.state ?? null);
           if (frameKey && json.length <= MAX_STATE) localStorage.setItem(frameKey, json);

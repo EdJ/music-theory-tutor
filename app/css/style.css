@@ -342,6 +342,11 @@ tr.active td { background: var(--accent-soft); }
 .motion { font: 10.5px/1.5 var(--mono); color: var(--muted); text-align: center; }
 .motion .num { color: var(--accent); font-weight: 600; }
 .chat-form { flex: none; border-top: 1px solid var(--line); padding-top: 10px; }
+.pending-attach { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 4px 8px; border: 1px dashed var(--accent-line); border-radius: 8px; background: var(--accent-soft); font-size: 12.5px; }
+.pending-attach[hidden] { display: none; }
+.pending-attach button { margin-left: auto; padding: 0 6px; }
+.attachment { border: 1px dashed var(--accent-line); border-radius: 8px; padding: 6px 10px; background: var(--accent-soft); }
+.attachment-title { font-weight: 600; display: block; margin-bottom: 2px; }
 .note-pad { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-bottom: 6px; }
 .note-pad button {
   min-width: 26px; height: 24px; padding: 0 6px; font-size: 13px; line-height: 1;

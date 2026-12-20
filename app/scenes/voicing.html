@@ -280,6 +280,7 @@ function render() {
       <button id="undo" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button><button id="redo" ${redoStack.length ? '' : 'disabled'}>↷ Redo</button>
       <button id="clearbar">Clear bar</button>
       <button id="send">Send to Claude</button>
+      <button id="attach" title="Send this with your next chat message, so you can add notes">📎 Attach to next message</button>
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves.</div>') : ''}
     <div class="msg">${msgText}</div>
@@ -375,6 +376,11 @@ function bind() {
   $('#undo').onclick = undo; $('#redo').onclick = redo;
   $('#clearbar').onclick = () => { record(); S.bars[S.cur] = []; sel = null; save(); render(); };
   $('#send').onclick = () => { Lab.report(describe()); msgText = 'Sent to the chat.'; render(); };
+  $('#attach').onclick = () => {
+    Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${S.bars.length} bars)`, text: describe(),
+      stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n) => ({ notes: n })) } } });
+    msgText = 'Attached: it will go with your next chat message.'; render();
+  };
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
   document.querySelectorAll('[data-col]').forEach((c) => {
     c.onclick = (e) => {

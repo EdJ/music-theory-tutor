@@ -15,6 +15,8 @@
  *   Lab.state                                    what this scene last saved with Lab.saveState (or null)
  *   Lab.saveState(obj)                           persist progress (the app keeps it per scene + params)
  *   Lab.report(markdown)                         post a result to the chat (as "Lab"); Claude sees it
+ *   Lab.attach({title, text, stage?})            attach something to the learner's NEXT chat message (a chip above
+ *                                                the message box); stage = {scene, params} adds "Open on stage" to it
  *   Lab.params                                   object passed when the scene was opened
  *   Lab.theory                                   small spelling helpers (see below)
  *   Lab.staff({sharps, flats, notes, ...})        SVG string: treble staff with key signature + notes (see staff())
@@ -291,6 +293,7 @@
     onNotes: (fn) => noteListeners.push(fn),
     onAction: (fn) => actionListeners.push(fn),
     report: (text) => send({ type: 'report', text: String(text) }),
+    attach: ({ title, text, stage } = {}) => send({ type: 'attach', title: String(title ?? ''), text: String(text ?? ''), stage }),
     theory: { LETTERS, mod, parse, pc, pretty, ascii, scale, withOctaves },
     staff,
     grandStaff,
