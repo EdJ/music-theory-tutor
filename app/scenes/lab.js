@@ -21,6 +21,7 @@
  *   Lab.theory                                   small spelling helpers (see below)
  *   Lab.staff({sharps, flats, notes, ...})        SVG string: treble staff with key signature + notes (see staff())
  *   Lab.grandStaff({sharps, flats, chords, ...})  SVG string: grand staff, one chord per bar (see grandStaff())
+ *   Lab.grandStaffBarAt(svg, event, {sharps, flats, count})  which bar of a drawn grand staff was clicked (-1 if none)
  */
 (function () {
   const send = (msg) => parent.postMessage({ lab: true, ...msg }, '*');
@@ -218,6 +219,17 @@
     return `<svg class="staff grand" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Grand staff">${out.join('')}</svg>`;
   }
 
+  /* grandStaffBarAt(svgEl, mouseEvent, { sharps, flats, count }) -> bar index under the pointer, or -1.
+   * Mirrors grandStaff()'s layout (bars start after the clefs and key signature). */
+  function grandStaffBarAt(svg, e, { sharps = 0, flats = 0, count = 1 } = {}) {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const start = Math.max(46 + sharps * 11 + flats * 10 + 14, 72);
+    const bar = (svg.viewBox.baseVal.width - start) / count;
+    const i = Math.floor((p.x - start) / bar);
+    return i >= 0 && i < count ? i : -1;
+  }
+
   // ---- local synth: same timbre as the app's, but owned by this frame ----
   let actx = null;
   let master = null;
@@ -297,6 +309,7 @@
     theory: { LETTERS, mod, parse, pc, pretty, ascii, scale, withOctaves },
     staff,
     grandStaff,
+    grandStaffBarAt,
   };
   // Forward key presses so the computer-keyboard piano keeps working while the scene has focus.
   const typingIn = (t) => t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox'

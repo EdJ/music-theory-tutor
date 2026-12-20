@@ -21,13 +21,8 @@
   button.on { border-color: var(--accent); background: var(--accent-soft); }
   button:disabled { opacity: .4; cursor: default; }
   .staffbox svg { width: 100%; height: auto; display: block; max-height: 64vh; cursor: crosshair; }
+  .audition .staffbox svg { cursor: pointer; }
   .bars[hidden] { display: none; }
-  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 2px; }
-  .chip { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
-  .chip.cur { border-color: var(--blue, #5aa9ff); }
-  .chip.now { background: var(--accent-soft); }
-  .chip button { border: 0; border-radius: 0; padding: 2px 8px; font-size: 13px; background: var(--panel-2); min-width: 44px; }
-  .chip button.from { border-left: 1px solid var(--line-2); color: var(--muted); padding: 2px 6px; min-width: 0; }
   .bars { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
   .col { min-width: 74px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
   .col.cur { border-color: var(--blue, #5aa9ff); box-shadow: 0 0 0 1px var(--blue, #5aa9ff); }
@@ -271,6 +266,7 @@ function render() {
   });
   const width = Math.max(360, 80 + S.bars.length * 66); // narrow bars = a bigger staff on screen
   const maxV = Math.max(4, ...S.bars.map((b) => b.length));
+  $('#app').className = S.audition ? 'wrap audition' : 'wrap';
   $('#app').innerHTML = `
     <div class="top">
       <h2>${P.title || 'Voicing composer'}</h2>
@@ -280,11 +276,11 @@ function render() {
       <label>Bars <button id="less" ${S.bars.length <= 1 ? 'disabled' : ''}>−</button> ${S.bars.length} <button id="more" ${S.bars.length >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
+      <button id="audition" class="${S.audition ? 'on' : ''}" title="Click a bar on the staff to hear it (Shift-click: play from there) instead of editing">🎧 Audition</button>
       <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
     </div>
     ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
     <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords, bassLowest: false })}</div>
-    <div class="chips" title="Click a bar to hear its chord (and select it); ▶ plays from that bar">${S.bars.map((b, bi) => `<span class="chip ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}"><button data-chip="${bi}">${bi + 1}${chords[bi].label ? ' · ' + chords[bi].label : ''}</button><button class="from" data-from="${bi}" title="Play from bar ${bi + 1}">▶</button></span>`).join('')}</div>
     <div class="bars" ${S.list ? '' : 'hidden'}>${S.bars.map((b, bi) => {
       const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
       const cells = s.map((p, vi) => ({ p, vi })).reverse().map(({ p, vi }) => {
@@ -307,7 +303,7 @@ function render() {
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
     <div class="msg">${msgText}</div>
-    <div class="help">Click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
+    <div class="help">🎧 Audition on: click a bar to hear it, Shift-click to play from there. Audition off: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
   bind();
 }
 // ---- entry on the staff: click a line or space in a bar to add that note; click a note to select it,
@@ -354,7 +350,7 @@ function bindStaff() {
   svg.prepend(band);
   svg.addEventListener('mousemove', (e) => {
     const h = hitStaff(svg, e);
-    if (!h) { ghost.setAttribute('opacity', '0'); return; }
+    if (!h || S.audition) { ghost.setAttribute('opacity', '0'); return; }
     ghost.setAttribute('cx', h.x); ghost.setAttribute('cy', h.y);
     ghost.setAttribute('transform', `rotate(-20 ${h.x} ${h.y})`);
     ghost.setAttribute('opacity', '.35');
@@ -363,6 +359,12 @@ function bindStaff() {
   svg.addEventListener('click', (e) => {
     const h = hitStaff(svg, e);
     if (!h) return;
+    if (S.audition) { // listen, don't edit
+      S.cur = h.bi;
+      if (e.shiftKey) startPlay(h.bi);
+      else { stopPlay(); if (S.bars[h.bi].length) { Lab.play(S.bars[h.bi], { duration: 1.2 }); Lab.highlight(S.bars[h.bi], analyse(S.bars[h.bi])); } save(); render(); }
+      return;
+    }
     S.cur = h.bi;
     const s = sortedBar(h.bi);
     // an existing note on this line/space (any accidental)?
@@ -394,6 +396,7 @@ function bind() {
   $('#write').onclick = () => { S.write = !S.write; save(); render(); };
   $('#check').onclick = () => { S.check = !S.check; save(); render(); };
   $('#list').onclick = () => { S.list = !S.list; save(); render(); };
+  $('#audition').onclick = () => { S.audition = !S.audition; sel = null; save(); render(); };
   $('#play').onclick = () => (playing ? (stopPlay(), render()) : startPlay());
   $('#loop').onclick = () => { S.loop = !S.loop; save(); render(); };
   $('#undo').onclick = undo; $('#redo').onclick = redo;
@@ -405,14 +408,6 @@ function bind() {
     msgText = 'Attached: it will go with your next chat message.'; render();
   };
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
-  document.querySelectorAll('[data-chip]').forEach((b) => {
-    b.onclick = () => {
-      const bi = Number(b.dataset.chip); S.cur = bi; sel = null; stopPlay();
-      if (S.bars[bi].length) { Lab.play(S.bars[bi], { duration: 1.2 }); Lab.highlight(S.bars[bi], analyse(S.bars[bi])); }
-      save(); render();
-    };
-  });
-  document.querySelectorAll('[data-from]').forEach((b) => { b.onclick = () => startPlay(Number(b.dataset.from)); });
   document.querySelectorAll('[data-col]').forEach((c) => {
     c.onclick = (e) => {
       const nt = e.target.closest('[data-voice]');
