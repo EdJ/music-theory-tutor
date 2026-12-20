@@ -220,6 +220,16 @@ function issues() {
       bad.add(`${b}:${i}`);
     });
   }
+  // Doubled leading note (scale degree 7, raised in minor): it has to rise to the tonic, so two of them
+  // either both rise (parallel octaves) or one is left unresolved.
+  const lt = mod(scale[0].pc + 11, 12);
+  S.bars.forEach((bar, b) => {
+    const ms = bar.map(midiOf).sort((x, y) => x - y);
+    const idx = ms.map((m, i) => (mod(m, 12) === lt ? i : -1)).filter((i) => i >= 0);
+    if (idx.length < 2) return;
+    out.push(`Doubled leading note: ${idx.map((i) => vname(i, ms.length)).join(' and ')} in bar ${slotName(b)} (${spell(ms[idx[0]]).replace(/\d+$/, '').replace('#', '♯').replace(/b$/, '♭')}); it wants to rise to the tonic, so double something else`);
+    idx.forEach((i) => bad.add(`${b}:${i}`));
+  });
   return { out, bad };
 }
 const vname = (i, n) => (i === 0 ? 'bass' : i === n - 1 ? 'top voice' : `voice ${i + 1}`);
