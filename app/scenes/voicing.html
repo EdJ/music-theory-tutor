@@ -35,6 +35,7 @@
   .col .nt.sel { border-color: var(--blue, #5aa9ff); background: var(--panel-3); }
   .col .nt.bad { color: var(--red, #ff5d5d); font-weight: 700; }
   .col .empty { color: var(--faint); text-align: center; padding: 14px 6px; font-size: 12px; }
+  .nm .sym { color: var(--muted); font-size: 11px; font-weight: 400; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
   .row .k { color: var(--muted); font-size: 12px; margin-right: 2px; }
   .msg { color: var(--muted); font-size: 12.5px; min-height: 18px; margin-top: 6px; }
@@ -163,11 +164,16 @@ function restore(from, to) { if (!from.length) return; to.push(snap()); Object.a
 const undo = () => restore(undoStack, redoStack);
 const redo = () => restore(redoStack, undoStack);
 
-// ---- analysis: Roman numerals with inversion figures ----
+// ---- analysis: Roman numerals with inversion figures, plus a jazz chord symbol ----
 const analyse = (notes) => chordInfo(notes).label;
-// chordInfo(notes) -> { label: "ii42", root: pc, seventh: pc | null }
+// "V9 · G9" for lists and messages (the symbol is left out when it says nothing new)
+const fullName = (notes) => { const c = chordInfo(notes); return c.sym ? `${c.label} · ${c.sym}` : c.label; };
+const TENSION = { 1: '♭9', 2: '9', 3: '♯9', 5: '11', 6: '♯11', 8: '♭13', 9: '13' };
+// chordInfo(notes) -> { label: "ii42" | "V13", sym: "Dm7/C" | "G13", root: pc, seventh: pc | null }
+// Plain triads and 7ths are read classically first (so C E G A over C stays vi65); anything else (9ths, 11ths,
+// 13ths, altered tensions, sus and add chords) goes to the extended reading.
 function chordInfo(notes) {
-  if (!notes.length) return { label: '', root: null, seventh: null };
+  if (!notes.length) return { label: '', sym: '', root: null, seventh: null };
   const midis = notes.map(midiOf).sort((a, b) => a - b);
   const pcs = [...new Set(midis.map((m) => mod(m, 12)))];
   const bassPc = mod(midis[0], 12);
@@ -181,33 +187,84 @@ function chordInfo(notes) {
     const known = [0, third, fifth, sev].filter((x) => x != null);
     if (iv.some((x) => !known.includes(x)) || (sev === 9 && fifth !== 6)) continue; // a 6th only as a dim 7th
     // prefer a perfect 5th, then no 7th, then the bass as root
-    const score = (fifth === 7 ? 0 : fifth == null ? 1 : fifth === 6 ? 2 : 4) + (sev != null ? 1 : 0) + (r === bassPc ? 0 : 0.5);
-    cands.push({ r, third, fifth, sev, score });
+    // (an augmented reading only if nothing else fits: C E G D is C(add9), not iii+43)
+    const score = (fifth === 7 ? 0 : fifth == null ? 1 : fifth === 6 ? 2 : 12) + (sev != null ? 1 : 0) + (r === bassPc ? 0 : 0.5);
+    cands.push({ r, third, fifth, sev, tens: [], sus: null, six: false, score });
   }
+  cands.push(...extended(pcs, bassPc));
   cands.sort((a, b) => a.score - b.score);
-  for (const { r, third, fifth, sev } of cands.slice(0, 1)) {
-    // degree of the root in the key
-    const rootName = spell(60 + r).replace(/-?\d$/, '');
-    const li = scale.findIndex((n) => n.letter === rootName[0]);
-    const sNote = scale[li];
-    const rootAcc = parseP(rootName + '4').acc - sNote.acc;
-    let num = ROMAN[li];
-    if (third === 3) num = num.toLowerCase();
-    let q = '';
-    if (fifth === 6) q = sev === 10 ? 'ø' : '°';
-    if (fifth === 8) q = '+';
-    const pre = rootAcc < 0 ? '♭' : rootAcc > 0 ? '♯' : '';
-    const bassIv = mod(bassPc - r, 12);
+  if (!cands.length) return { label: '?', sym: '', root: null, seventh: null };
+  const c = cands[0];
+  const { r, third, fifth, sev, tens, sus, six } = c;
+  // names as written (D♯ stays D♯), else as the key would spell them
+  const nameOf = (pc) => { const w = notes.find((p) => mod(midiOf(p), 12) === pc); return (w || spell(60 + pc)).replace(/-?\d$/, ''); };
+  // degree of the root in the key
+  const rootName = nameOf(r);
+  const li = scale.findIndex((n) => n.letter === rootName[0]);
+  const rootAcc = parseP(rootName + '4').acc - scale[li].acc;
+  let num = ROMAN[li];
+  if (third === 3) num = num.toLowerCase();
+  let q = '';
+  if (fifth === 6) q = sev === 10 ? 'ø' : '°';
+  if (fifth === 8) q = '+';
+  const pre = rootAcc < 0 ? '♭' : rootAcc > 0 ? '♯' : '';
+  const bassIv = mod(bassPc - r, 12);
+  const natural = tens.filter((t) => t === 2 || t === 5 || t === 9).map((t) => TENSION[t]);
+  const altered = tens.filter((t) => !(t === 2 || t === 5 || t === 9)).map((t) => TENSION[t]);
+  const top = natural.length ? natural[natural.length - 1] : null; // 13 > 11 > 9 (tens is sorted 2, 5, 9)
+  const alt = altered.length ? `(${altered.join(',')})` : '';
+  let label;
+  if (!tens.length && !sus && !six) { // classical: inversion figures
     const pos = bassIv === 0 ? 0 : bassIv === third ? 1 : bassIv === fifth ? 2 : 3;
     let fig;
     if (sev == null) fig = ['', '6', '64'][pos] ?? '';
-    else {
-      fig = ['7', '65', '43', '42'][pos];
-      if (sev === 11 && third === 4) q = 'maj';
-    }
-    return { label: `${pre}${num}${q}${fig}`, root: r, seventh: sev == null ? null : mod(r + sev, 12) };
+    else { fig = ['7', '65', '43', '42'][pos]; if (sev === 11 && third === 4) q = 'maj'; }
+    label = `${pre}${num}${q}${fig}`;
+  } else { // extended: the highest natural tension replaces the 7 (V13, ii9, Imaj9); altered ones in brackets
+    if (sev === 11 && third === 4) q = 'maj';
+    const ext = sev != null ? (top || '7') : six ? (natural.includes('9') ? '6/9' : '(add6)') : top ? `(add${top})` : '';
+    label = sus && sev == null && !six ? `${pre}${num}sus${sus}${top ? `(add${top})` : ''}${alt}` : `${pre}${num}${q}${ext}${alt}${sus ? `sus${sus}` : ''}`;
   }
-  return { label: '?', root: null, seventh: null };
+  // jazz chord symbol
+  const rn = T.pretty(T.parse(rootName));
+  let qual;
+  if (fifth === 6 && sev === 9) qual = '°7';
+  else if (fifth === 6 && sev === 10) qual = `m${top || '7'}♭5`;
+  else if (fifth === 6 && third === 3 && sev == null) qual = '°';
+  else if (fifth === 8 && sev == null) qual = '+';
+  else {
+    const m = third === 3 ? 'm' : '';
+    if (sev === 11) qual = third === 3 ? `m(maj${top || '7'})` : `maj${top || '7'}`;
+    else if (sev === 10) qual = `${m}${top || '7'}${fifth === 8 ? '♯5' : ''}`;
+    else if (six) qual = `${m}${natural.includes('9') ? '6/9' : '6'}`;
+    else qual = `${m}${top ? `(add${top})` : ''}`;
+  }
+  const slash = bassIv === 0 ? '' : `/${T.pretty(T.parse(nameOf(bassPc)))}`;
+  // sus goes before an add: Dsus4(add9)
+  const susAdd = sus && sev == null && !six ? `sus${sus}${top ? `(add${top})` : ''}` : null;
+  const sym = susAdd ? `${rn}${susAdd}${alt}${slash}` : `${rn}${qual}${alt}${sus ? `sus${sus}` : ''}${slash}`;
+  return { label, sym, root: r, seventh: sev == null ? null : mod(r + sev, 12) };
+}
+// Extended readings: each note of the chord tried as the root; 3rd (or a sus 4th/2nd), 5th, 7th or 6th, then tensions.
+function extended(pcs, bassPc) {
+  const out = [];
+  for (const r of pcs) {
+    const S = new Set(pcs.map((p) => mod(p - r, 12)));
+    const has = (x) => S.has(x);
+    const third = has(4) ? 4 : has(3) ? 3 : null;
+    const sus = third == null ? (has(5) ? 4 : has(2) ? 2 : null) : null;
+    if (third == null && sus == null) continue;
+    const fifth = has(7) ? 7 : third === 3 && has(6) ? 6 : third === 4 && has(8) ? 8 : null;
+    const sev = has(10) ? 10 : has(11) ? 11 : fifth === 6 && third === 3 && has(9) ? 9 : null;
+    const six = sev == null && has(9);
+    const used = new Set([0, third, fifth, sev, sus === 4 ? 5 : sus === 2 ? 2 : null, six ? 9 : null].filter((x) => x != null));
+    const tens = [...S].filter((x) => !used.has(x)).sort((a, b) => a - b);
+    const ok = tens.every((t) => TENSION[t] && (t !== 3 || third === 4) && (t !== 5 || third != null) && (t !== 6 || fifth !== 6) && (t !== 8 || fifth !== 8));
+    if (!ok) continue;
+    const score = 10 + tens.length + (sus ? 1.5 : 0) + (six ? 0.8 : 0) + (fifth === 6 || fifth === 8 ? 1 : 0) + (r === bassPc ? 0 : 3);
+    out.push({ r, third, fifth, sev, tens, sus, six, score });
+  }
+  return out;
 }
 
 // ---- check: parallel 5ths and octaves between neighbouring bars (same voice count) ----
@@ -290,7 +347,7 @@ function describe() {
   const key = `${scale[0].name} ${S.mode}`;
   const lines = S.bars.map((b, i) => {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
-    return `${slotName(i)}. ${analyse(s) || '(empty)'}${beatsOf(i) !== 4 ? ` (${fmtBeats(beatsOf(i))} beats${pushOf(layout().pos[i]) ? `, pushed ${fmtBeats(pushOf(layout().pos[i]))} early` : ''})` : ''}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
+    return `${slotName(i)}. ${fullName(s) || '(empty)'}${beatsOf(i) !== 4 ? ` (${fmtBeats(beatsOf(i))} beats${pushOf(layout().pos[i]) ? `, pushed ${fmtBeats(pushOf(layout().pos[i]))} early` : ''})` : ''}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
   });
   return `**Voicing composer** (${key}, bottom to top)\n${lines.join('\n')}`;
 }
@@ -335,7 +392,7 @@ function render() {
         const cls = ['nt', vi === 0 ? 'bass' : '', sel && sel.bar === bi && sel.voice === vi ? 'sel' : '', chk.bad.has(`${bi}:${vi}`) ? 'bad' : ''].join(' ');
         return `<div class="${cls}" data-bar="${bi}" data-voice="${vi}">${q.name}<span class="o">${q.oct}</span></div>`;
       }).join('');
-      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${slotName(bi)}</div><div class="nm">${analyse(s) || '&nbsp;'}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
+      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${slotName(bi)}</div><div class="nm">${analyse(s) || '&nbsp;'}${chordInfo(s).sym ? `<div class="sym">${chordInfo(s).sym}</div>` : ''}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
     }).join('')}</div>
     <div class="row">
       <button class="primary" id="play">${playing ? '■ Stop' : '▶ Play'}</button>
@@ -560,7 +617,7 @@ Lab.onNotes((held) => {
   chordBuf = new Set();
   record();
   S.bars[S.cur] = notes;
-  msgText = `Bar ${S.cur + 1}: ${analyse(notes) || '?'}`;
+  msgText = `Bar ${slotName(S.cur)}: ${fullName(notes) || '?'}`;
   sel = null;
   if (S.cur < S.bars.length - 1) S.cur++;
   save(); render();
