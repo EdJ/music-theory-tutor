@@ -93,7 +93,7 @@ async function playSeq(it, d, from = 0, { arp = false } = {}) {
     const c = it.chords[i];
     paint(d, it, i);
     Lab.highlight(c.notes, c.name);
-    const len = (c.beats > 0 ? Math.min(4, c.beats) : 4) / 4;
+    const len = (c.beats > 0 ? c.beats : 4) / 4;
     Lab.play(c.notes, arp ? { arp } : { duration: Math.max(0.6, 1.25 * len) });
     await sleep(arp ? 300 * c.notes.length + 500 : Math.max(650, 1300 * len));
   }
