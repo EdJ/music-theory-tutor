@@ -383,7 +383,7 @@ function render() {
       <label>Bars <button id="less" ${nBars <= 1 ? 'disabled' : ''}>−</button> ${nBars} <button id="more" ${nBars >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
-      <button id="erase" class="${S.erase ? 'on' : ''}" title="Erase mode: click a note to remove it">⌫ Erase</button>
+      <button id="erase" class="${S.erase ? 'on' : ''}" title="Erase mode: click a note, or drag across several, to remove them">⌫ Erase</button>
       <button id="audition" class="${S.audition ? 'on' : ''}" title="Click a bar on the staff to hear it (Shift-click: play from there) instead of editing">🎧 Audition</button>
       <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
     </div>
@@ -475,6 +475,12 @@ function bindStaff() {
     ghost.setAttribute('opacity', S.erase ? '.7' : '.35');
   });
   svg.addEventListener('mouseleave', () => ghost.setAttribute('opacity', '0'));
+  svg.addEventListener('mousedown', (e) => {
+    if (!S.erase || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    erasing = true; erasedSome = false; swallowClick = true;
+    eraseAt(hitStaff(svg, e));
+  });
   // On a Mac, Ctrl-click is a right-click and never reaches 'click': treat it as "play from here".
   svg.addEventListener('contextmenu', (e) => {
     if (!e.ctrlKey) return;
@@ -483,6 +489,7 @@ function bindStaff() {
     if (h) { S.cur = h.bi; sel = null; startPlay(h.bi); }
   });
   svg.addEventListener('click', (e) => {
+    if (swallowClick) { swallowClick = false; return; }
     const h = hitStaff(svg, e);
     if (!h) return;
     // Listening without editing: ⌘/Ctrl-click plays from this bar; Shift-click hears this bar's chord.
@@ -583,7 +590,27 @@ function bind() {
 const sortedBar = (b) => S.bars[b].slice().sort((x, y) => midiOf(x) - midiOf(y));
 
 // ---- erase mode: a click on a note removes it ----
-function toggleErase() { S.erase = !S.erase; if (S.erase) S.audition = false; sel = null; msgText = S.erase ? 'Erase mode: click notes to remove them. Click ⌫ Erase again to stop.' : ''; save(); render(); }
+// Press and drag in erase mode to remove every note you pass over (one undo step for the whole drag).
+let erasing = false, erasedSome = false, swallowClick = false;
+function eraseAt(h) {
+  if (!h) return;
+  const s = sortedBar(h.bi);
+  const vi = s.findIndex((p) => { const q = parseP(p); return q.letter === h.letter && q.oct === h.oct; });
+  if (vi < 0) return;
+  if (!erasedSome) { record(); erasedSome = true; }
+  s.splice(vi, 1); S.bars[h.bi] = s; sel = null; S.cur = h.bi;
+  save(); render();
+}
+window.addEventListener('mousemove', (e) => {
+  if (!erasing) return;
+  const svg = document.querySelector('.staffbox svg');
+  if (svg) eraseAt(hitStaff(svg, e));
+});
+window.addEventListener('mouseup', () => {
+  if (!erasing) return;
+  erasing = false; setTimeout(() => { swallowClick = false; }, 0); // the click that ends the drag is already handled
+});
+function toggleErase() { S.erase = !S.erase; if (S.erase) S.audition = false; sel = null; msgText = S.erase ? 'Erase mode: click a note, or drag across notes, to remove them. Click ⌫ Erase again to stop.' : ''; save(); render(); }
 
 // ---- editing a selected note ----
 function moveSel(dir, semitone) {
