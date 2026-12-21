@@ -130,6 +130,7 @@ const layout = () => Lab.grandStaffLayout(S.bars.map((_, i) => ({ beats: beatsOf
 function slotName(i) { const q = layout().pos[i]; return q ? `${q.bar + 1}${q.beats < 4 ? (q.off === 0 ? 'a' : 'b') : ''}` : String(i + 1); }
 let sel = null; // { bar, voice } selected note
 let msgText = '';
+let armed = null; // accidental for the next note added on the staff (-1, 0, 1), when no note is selected
 // The undo history is saved with the piece, so a reload doesn't lose it (last 50 steps).
 // While an attachment is pending, every change refreshes it, so the chat always sends the current voicing.
 let attachLive = false;
@@ -329,13 +330,14 @@ function render() {
     </div>
     <div class="row">
       <button id="undo" ${undoStack.length ? '' : 'disabled'}>↶ Undo</button><button id="redo" ${redoStack.length ? '' : 'disabled'}>↷ Redo</button>
+      <span class="k">Accidental:</span>${[[1, '♯', 'Sharp'], [-1, '♭', 'Flat'], [0, '♮', 'Natural']].map(([a, g, t]) => `<button class="acc ${armed === a ? 'on' : ''}" data-acc="${a}" title="${t}: changes the selected note, or (with nothing selected) the next note you add. Keys: # b n">${g}</button>`).join('')}
       <button id="clearbar">Clear bar</button>
       <button id="send">Send to Claude</button>
       <button id="attach" title="Send this with your next chat message, so you can add notes">📎 Attach to next message</button>
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
     <div class="msg">${msgText}</div>
-    <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone and Delete to remove it. ⌘Z undoes.</div>`;
+    <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone, ♯ ♭ ♮ (or the # b n keys) to change its accidental, and Delete to remove it. With no note selected, ♯ ♭ ♮ apply to the next note you add. ⌘Z undoes.</div>`;
   bind();
 }
 // ---- entry on the staff: click a line or space in a bar to add that note; click a note to select it,
@@ -424,7 +426,8 @@ function bindStaff() {
       Lab.play([s[vi]], { duration: 0.6 });
       save(); render(); return;
     }
-    const pitch = `${h.letter}${ACC_ASCII[h.acc]}${h.oct}`;
+    const pitch = `${h.letter}${ACC_ASCII[armed ?? h.acc]}${h.oct}`;
+    armed = null;
     record();
     S.bars[h.bi] = [...s, pitch].sort((x, y) => midiOf(x) - midiOf(y));
     sel = { bar: h.bi, voice: S.bars[h.bi].indexOf(pitch) };
@@ -470,6 +473,7 @@ function bind() {
     attachLive = true; sendAttach(false);
     msgText = 'Attached: it will go with your next chat message, and keeps up with your edits until then.'; render();
   };
+  document.querySelectorAll('[data-acc]').forEach((b) => { b.onclick = () => setAcc(Number(b.dataset.acc)); });
   document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => playVoice(Number(b.dataset.v)); });
   document.querySelectorAll('[data-col]').forEach((c) => {
     c.onclick = (e) => {
@@ -495,6 +499,19 @@ function moveSel(dir, semitone) {
   record();
   s[sel.voice] = spell(m);
   const moved = s[sel.voice];
+  S.bars[sel.bar] = s.sort((x, y) => midiOf(x) - midiOf(y));
+  sel.voice = S.bars[sel.bar].indexOf(moved);
+  Lab.play([moved], { duration: 0.5 });
+  save(); render();
+}
+// ♯ ♭ ♮: set the selected note's accidental (same letter and octave), or arm it for the next note added.
+function setAcc(a) {
+  if (!sel) { armed = armed === a ? null : a; msgText = armed === null ? '' : `Next note: ${['♭', '♮', '♯'][armed + 1]}`; render(); return; }
+  const s = sortedBar(sel.bar);
+  const q = parseP(s[sel.voice]); if (!q || q.acc === a) return;
+  record();
+  const moved = `${q.letter}${ACC_ASCII[a]}${q.oct}`;
+  s[sel.voice] = moved;
   S.bars[sel.bar] = s.sort((x, y) => midiOf(x) - midiOf(y));
   sel.voice = S.bars[sel.bar].indexOf(moved);
   Lab.play([moved], { duration: 0.5 });
@@ -526,6 +543,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { (e.shiftKey ? redo : undo)(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
   if (sel && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { moveSel(e.code === 'ArrowUp' ? 1 : -1, e.shiftKey); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.key === 'b' || e.key === '#' || e.key === 'n') { setAcc(e.key === '#' ? 1 : e.key === 'b' ? -1 : 0); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (sel && e.code === 'Delete') { deleteSel(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
     S.cur = Math.max(0, Math.min(S.bars.length - 1, S.cur + (e.code === 'ArrowRight' ? 1 : -1))); sel = null;
