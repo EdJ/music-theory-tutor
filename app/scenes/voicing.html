@@ -193,7 +193,7 @@ function chordInfo(notes) {
     const score = (fifth === 7 ? 0 : fifth == null ? 1 : fifth === 6 ? 2 : 12) + (sev != null ? 1 : 0) + (r === bassPc ? 0 : 0.5);
     cands.push({ r, third, fifth, sev, tens: [], sus: null, six: false, score });
   }
-  cands.push(...extended(pcs, bassPc));
+  if (pcs.length >= 3) cands.push(...extended(pcs, bassPc)); // two notes aren't enough for a sus or add reading
   cands.sort((a, b) => a.score - b.score);
   if (!cands.length) return { label: '?', sym: '', root: null, seventh: null };
   const c = cands[0];
@@ -365,7 +365,9 @@ function render() {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
     const ci = chordInfo(s);
     const names = S.names || 'both';
-    return { label: names === 'jazz' ? ci.sym : ci.label, label2: names === 'both' && ci.sym ? ci.sym : undefined, notes: s.map((p, vi) => ({ pitch: p,
+    // always fill both lines when they're shown ("?" while a chord isn't recognised), so the staff never changes height
+    const sym = ci.sym || (s.length ? '?' : ' ');
+    return { label: names === 'jazz' ? sym : ci.label, label2: names === 'both' ? sym : undefined, notes: s.map((p, vi) => ({ pitch: p,
       color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })), beats: beatsOf(bi) };
   });
   const nBars = layout().bars;
@@ -398,7 +400,7 @@ function render() {
         const cls = ['nt', vi === 0 ? 'bass' : '', sel && sel.bar === bi && sel.voice === vi ? 'sel' : '', chk.bad.has(`${bi}:${vi}`) ? 'bad' : ''].join(' ');
         return `<div class="${cls}" data-bar="${bi}" data-voice="${vi}">${q.name}<span class="o">${q.oct}</span></div>`;
       }).join('');
-      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${slotName(bi)}</div><div class="nm">${analyse(s) || '&nbsp;'}${chordInfo(s).sym ? `<div class="sym">${chordInfo(s).sym}</div>` : ''}</div>${cells || '<div class="empty">play a chord</div>'}</div>`;
+      return `<div class="col ${bi === S.cur ? 'cur' : ''} ${bi === nowBar ? 'now' : ''}" data-col="${bi}"><div class="n">bar ${slotName(bi)}</div><div class="nm">${analyse(s) || '&nbsp;'}<div class="sym">${chordInfo(s).sym || (s.length ? '?' : '&nbsp;')}</div></div>${cells || '<div class="empty">play a chord</div>'}</div>`;
     }).join('')}</div>
     <div class="row">
       <button class="primary" id="play">${playing ? '■ Stop' : '▶ Play'}</button>
