@@ -383,6 +383,7 @@ function render() {
       <label>Bars <button id="less" ${nBars <= 1 ? 'disabled' : ''}>−</button> ${nBars} <button id="more" ${nBars >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
+      <button id="erase" class="${S.erase ? 'on' : ''}" title="Erase mode: click a note to remove it">⌫ Erase</button>
       <button id="audition" class="${S.audition ? 'on' : ''}" title="Click a bar on the staff to hear it (Shift-click: play from there) instead of editing">🎧 Audition</button>
       <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
     </div>
@@ -470,7 +471,8 @@ function bindStaff() {
     if (!h || S.audition || e.shiftKey || e.metaKey || e.ctrlKey) { ghost.setAttribute('opacity', '0'); return; }
     ghost.setAttribute('cx', h.x); ghost.setAttribute('cy', h.y);
     ghost.setAttribute('transform', `rotate(-20 ${h.x} ${h.y})`);
-    ghost.setAttribute('opacity', '.35');
+    ghost.setAttribute('stroke', S.erase ? (getComputedStyle(document.body).getPropertyValue('--red').trim() || '#ff5d5d') : 'currentColor');
+    ghost.setAttribute('opacity', S.erase ? '.7' : '.35');
   });
   svg.addEventListener('mouseleave', () => ghost.setAttribute('opacity', '0'));
   // On a Mac, Ctrl-click is a right-click and never reaches 'click': treat it as "play from here".
@@ -497,6 +499,7 @@ function bindStaff() {
     const s = sortedBar(h.bi);
     // an existing note on this line/space (any accidental)?
     const vi = s.findIndex((p) => { const q = parseP(p); return q.letter === h.letter && q.oct === h.oct; });
+    if (S.erase) { if (vi >= 0) { sel = { bar: h.bi, voice: vi }; deleteSel(); } else { save(); render(); } return; }
     if (vi >= 0) {
       if (sel && sel.bar === h.bi && sel.voice === vi) { deleteSel(); return; }
       sel = { bar: h.bi, voice: vi };
@@ -552,7 +555,8 @@ function bind() {
   $('#write').onclick = () => { S.write = !S.write; save(); render(); };
   $('#check').onclick = () => { S.check = !S.check; save(); render(); };
   $('#list').onclick = () => { S.list = !S.list; save(); render(); };
-  $('#audition').onclick = () => { S.audition = !S.audition; sel = null; save(); render(); };
+  $('#audition').onclick = () => { S.audition = !S.audition; if (S.audition) S.erase = false; sel = null; save(); render(); };
+  $('#erase').onclick = toggleErase;
   $('#play').onclick = () => (playing ? (stopPlay(), render()) : startPlay());
   $('#loop').onclick = () => { S.loop = !S.loop; save(); render(); };
   $('#undo').onclick = undo; $('#redo').onclick = redo;
@@ -569,6 +573,7 @@ function bind() {
       const nt = e.target.closest('[data-voice]');
       S.cur = Number(c.dataset.col);
       sel = nt ? { bar: S.cur, voice: Number(nt.dataset.voice) } : null;
+      if (S.erase && sel) { deleteSel(); return; }
       if (nt) { const s = sortedBar(S.cur); Lab.play([s[sel.voice]], { duration: 0.6 }); }
       else if (S.bars[S.cur].length) Lab.play(S.bars[S.cur]);
       save(); render();
@@ -576,6 +581,9 @@ function bind() {
   });
 }
 const sortedBar = (b) => S.bars[b].slice().sort((x, y) => midiOf(x) - midiOf(y));
+
+// ---- erase mode: a click on a note removes it ----
+function toggleErase() { S.erase = !S.erase; if (S.erase) S.audition = false; sel = null; msgText = S.erase ? 'Erase mode: click notes to remove them. Click ⌫ Erase again to stop.' : ''; save(); render(); }
 
 // ---- editing a selected note ----
 function moveSel(dir, semitone) {
