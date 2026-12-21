@@ -54,7 +54,7 @@ Block types and the scene SDK are documented in `app/README.md`. In short:
 - **Progressions.** The `progression` scene (Line / Stacked / Staff views, a playhead, click a chord to hear it, Shift-click to play from there; `beats: 2` puts two chords in one bar) is for listening and comparing. The `voicing` scene (Voicing composer) is where the learner writes progressions as real voices on a grand staff, with Roman numerals, an opt-in Check for parallels, unresolved 7ths and doubled leading notes, and 📎 Attach, which sends the voicing with their next message as an `attachment` block.
 - **Where scenes go:**
   - Reusable scenes go in `app/scenes/` and can be committed.
-  - Scenes for one learner or one lesson go in `$THEORY_LAB_SCENES` and are never committed. They're served under the same `/scenes/` path.
+  - Scenes for one learner or one lesson go in `$THEORY_LAB_SCENES` and are never committed. They're served under the same `/scenes/` path. Images a private scene needs go in `$THEORY_LAB_SCENES/<name>/` and load as `<name>/<file>.jpg` (also png, webp).
 - **Socratic rule for visuals:** a scene or diagram shouldn't give away the answer to the question you've just asked. Hide answers behind a reveal or Next step, and draw only what the learner asked to see.
 
 ## 4. Changing the code

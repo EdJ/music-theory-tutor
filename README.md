@@ -44,7 +44,7 @@ Open it in Chrome or Edge. Web MIDI doesn't work in Safari.
 | Environment variable | Default | What it does |
 |---|---|---|
 | `THEORY_LAB_DATA` | `./data` | Where the chat log lives (`chat/messages.jsonl`) |
-| `THEORY_LAB_SCENES` | (none) | An extra folder of private scenes, served under `/scenes/` |
+| `THEORY_LAB_SCENES` | (none) | An extra folder of private scenes, served under `/scenes/`; a scene's images (jpg, png, webp) can sit in a folder named after it, at `/scenes/<name>/<file>` |
 | `THEORY_LAB_TTS` | `http://127.0.0.1:8001` | The Kokoro worker the app passes speech requests to |
 
 Keep personal material (your chat history, lesson notes, scenes made for one learner) outside the repo, and point the app at it with the two variables above. `data/` is git-ignored in case you use the default.

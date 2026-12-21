@@ -108,6 +108,9 @@ GLOSSARY = os.path.abspath(os.path.expanduser(os.environ.get("THEORY_LAB_GLOSSAR
 _private = os.environ.get("THEORY_LAB_SCENES")
 PRIVATE_SCENES_DIR = os.path.abspath(os.path.expanduser(_private)) if _private else None
 SCENE_FILE_RE = re.compile(r"/scenes/([a-z0-9-]+\.html)")
+# Images a private scene keeps in a folder beside it: /scenes/<name>/<file>.jpg|png|webp
+SCENE_ASSET_RE = re.compile(r"/scenes/([a-z0-9-]+/[a-z0-9-]+\.(?:jpg|png|webp))")
+ASSET_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 # Piano samples (tools/fetch-piano.sh), kept outside the repo. Served with CORS so the sandboxed scene frames
 # (opaque origin) can load them too, and cacheable because they never change.
 SAMPLES_DIR = os.path.abspath(os.path.expanduser(os.environ.get("THEORY_LAB_SAMPLES")
@@ -224,6 +227,18 @@ class Handler(SimpleHTTPRequestHandler):
                     body = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return None
+        m = SCENE_ASSET_RE.fullmatch(url.path)
+        if m and PRIVATE_SCENES_DIR and not os.path.exists(os.path.join(SCENES_DIR, m.group(1))):
+            path = os.path.join(PRIVATE_SCENES_DIR, m.group(1))
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    body = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ASSET_TYPES[path.rsplit(".", 1)[1]])
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
