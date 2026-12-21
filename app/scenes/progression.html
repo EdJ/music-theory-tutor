@@ -44,7 +44,7 @@
 <div class="wrap" id="app"></div>
 <script src="lab.js"></script>
 <script>
-/* params: { title, prompt, showNotes (default true), view ('line' | 'stack' | 'staff'; the learner can switch),
+/* params: { title, prompt, showNotes (default true; false also keeps the main keyboard dark, for ear exercises), view ('line' | 'stack' | 'staff'; the learner can switch),
  *           chords may carry beats (4 = whole bar, default; 2 = half a bar, so two chords share a bar on the staff),
  *           sharps, flats (key signature for the staff view), items: [{ label, chords: [{ name, notes:["G2","F3","B3","D4"] }, ...] }] }
  * Voice buttons play voice i through every chord in turn (voices are listed bottom to top). */
@@ -60,6 +60,8 @@ const DEFAULT = {
 };
 const ex = P.items ? P : DEFAULT;
 const showNotes = ex.showNotes !== false;
+// With showNotes: false (ear exercises) nothing is lit on the main keyboard either.
+const highlight = (notes, caption) => { if (showNotes) Lab.highlight(notes, caption); };
 const VIEWS = [['line', 'Line'], ['stack', 'Stacked'], ['staff', 'Staff']];
 let view = (Lab.state && Lab.state.view) || ex.view || 'line';
 const octOf = (p) => (/(-?\d)$/.exec(p) || [])[1] || '';
@@ -92,7 +94,7 @@ async function playSeq(it, d, from = 0, { arp = false } = {}) {
     if (d._token !== token) return;
     const c = it.chords[i];
     paint(d, it, i);
-    Lab.highlight(c.notes, c.name);
+    highlight(c.notes, c.name);
     const len = (c.beats > 0 ? c.beats : 4) / 4;
     Lab.play(c.notes, arp ? { arp } : { duration: Math.max(0.6, 1.25 * len) });
     await sleep(arp ? 300 * c.notes.length + 500 : Math.max(650, 1300 * len));
@@ -107,7 +109,7 @@ async function playVoice(it, d, v) {
     const p = c.notes[v];
     if (!p) continue;
     paint(d, it, i);
-    Lab.highlight([p], `${c.name}: ${voiceNames(c.notes.length)[v].toLowerCase()}`);
+    highlight([p], `${c.name}: ${voiceNames(c.notes.length)[v].toLowerCase()}`);
     Lab.play([p]);
     await sleep(750);
   }
@@ -130,7 +132,7 @@ function paint(d, it, active) {
     const i = Lab.grandStaffChordAt(svg, e, { sharps: ex.sharps || 0, flats: ex.flats || 0, chords: it.chords });
     if (i < 0) return;
     if (e.shiftKey || e.metaKey || e.ctrlKey) playSeq(it, d, i);
-    else { d._token = (d._token || 0) + 1; const c = it.chords[i]; paint(d, it, i); Lab.highlight(c.notes, c.name); Lab.play(c.notes); }
+    else { d._token = (d._token || 0) + 1; const c = it.chords[i]; paint(d, it, i); highlight(c.notes, c.name); Lab.play(c.notes); }
   });
 }
 
