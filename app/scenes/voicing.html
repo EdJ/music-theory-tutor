@@ -323,7 +323,7 @@ async function startPlay(from = 0) {
     for (let b = from; b < S.bars.length && playing; b++) {
       const dur = (60 / S.bpm) * beatsOf(b);
       nowBar = b; render();
-      if (S.bars[b].length) { Lab.play(S.bars[b], { duration: dur * 0.95 }); Lab.highlight(S.bars[b], analyse(S.bars[b])); }
+      if (S.bars[b].length) { Lab.play(S.bars[b], { duration: dur * 0.95 }); Lab.highlight(S.bars[b], fullName(S.bars[b])); }
       await sleep(dur * 1000);
     }
     from = 0;
@@ -363,7 +363,9 @@ function render() {
   const RED = css('--red', '#ff5d5d'), BLUE = css('--blue', '#5aa9ff'), ACC = css('--accent', '#e0a040');
   const chords = S.bars.map((b, bi) => {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
-    return { label: analyse(s), notes: s.map((p, vi) => ({ pitch: p,
+    const ci = chordInfo(s);
+    const names = S.names || 'both';
+    return { label: names === 'jazz' ? ci.sym : ci.label, label2: names === 'both' && ci.sym ? ci.sym : undefined, notes: s.map((p, vi) => ({ pitch: p,
       color: chk.bad.has(`${bi}:${vi}`) ? RED : sel && sel.bar === bi && sel.voice === vi ? BLUE : bi === nowBar ? ACC : undefined })), beats: beatsOf(bi) };
   });
   const nBars = layout().bars;
@@ -376,6 +378,7 @@ function render() {
       <h2>${P.title || 'Voicing composer'}</h2>
       <label>Key <select id="tonic">${TONICS.map((t) => `<option value="${t}" ${t === S.tonic ? 'selected' : ''}>${T.pretty(T.parse(t))}</option>`).join('')}</select>
         <select id="mode"><option value="major" ${S.mode === 'major' ? 'selected' : ''}>major</option><option value="minor" ${S.mode === 'minor' ? 'selected' : ''}>minor</option></select></label>
+      <label>Names <select id="names">${[['both', 'Roman + symbol'], ['roman', 'Roman'], ['jazz', 'Chord symbol']].map(([v, t]) => `<option value="${v}" ${(S.names || 'both') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Tempo <input id="bpm" type="number" min="30" max="200" value="${S.bpm}"></label>
       <label>Bars <button id="less" ${nBars <= 1 ? 'disabled' : ''}>−</button> ${nBars} <button id="more" ${nBars >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
@@ -487,7 +490,7 @@ function bindStaff() {
     if (playFrom || hear) {
       S.cur = h.bi; sel = null;
       if (playFrom) startPlay(h.bi);
-      else { stopPlay(); if (S.bars[h.bi].length) { Lab.play(S.bars[h.bi], { duration: 1.2 }); Lab.highlight(S.bars[h.bi], analyse(S.bars[h.bi])); } save(); render(); }
+      else { stopPlay(); if (S.bars[h.bi].length) { Lab.play(S.bars[h.bi], { duration: 1.2 }); Lab.highlight(S.bars[h.bi], fullName(S.bars[h.bi])); } save(); render(); }
       return;
     }
     S.cur = h.bi;
@@ -516,6 +519,7 @@ function bind() {
   const onChange = (id, fn) => { $(id).onchange = (e) => { fn(e.target.value); save(); render(); }; };
   onChange('#tonic', (v) => { S.tonic = v; setScale(); Lab.setKey(S.tonic, S.mode); });
   onChange('#mode', (v) => { S.mode = v; setScale(); Lab.setKey(S.tonic, S.mode); });
+  onChange('#names', (v) => { S.names = v; });
   onChange('#bpm', (v) => { S.bpm = Math.max(30, Math.min(200, Number(v) || 72)); });
   $('#less').onclick = () => { // remove the last bar: chords starting in it go; one crossing into it is cut short
     record();

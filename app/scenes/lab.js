@@ -154,14 +154,15 @@
   }
 
   /* grandStaff({ sharps, flats, chords, width, split, bassLowest })
-   *   chords: [{ notes:["C3","E4","G4"], label:"C", beats? }, ...] drawn one per bar, or several per bar when
+   *   chords: [{ notes:["C3","E4","G4"], label:"C", label2?: a second, smaller line under it, beats? }, ...] drawn one per bar, or several per bar when
    *   they have `beats` (4 = whole bar, the default; 2 = half).
    *   The lowest note of each chord always goes on the bass staff; the rest go on the treble staff from `split`
    *   (default "C4") upwards; bassLowest: false places every note by pitch alone. Accidentals are drawn when a note differs from the key signature. */
   function grandStaff({ sharps = 0, flats = 0, chords = [], width = 420, split = 'C4', bassLowest = true } = {}) {
     const G = 10, T_TOP = 34, T_BOT = T_TOP + 4 * G, B_TOP = T_BOT + 6 * G, B_BOT = B_TOP + 4 * G;
     const hasLabels = chords.some((c) => c && c.label != null);
-    const H = B_BOT + 34 + (hasLabels ? 16 : 0);
+    const hasLabels2 = chords.some((c) => c && c.label2);
+    const H = B_BOT + 34 + (hasLabels ? 16 : 0) + (hasLabels2 ? 15 : 0);
     const yT = (st) => T_BOT - st * (G / 2);        // treble: step 0 = E4 (bottom line)
     const yB = (st) => B_BOT - (st + 12) * (G / 2); // bass: step -12 = G2 (bottom line)
     const out = [];
@@ -223,7 +224,8 @@
           prev = n;
         });
       }
-      if (c.label != null) out.push(`<text x="${cx}" y="${H - 6}" font-size="13" font-weight="600" text-anchor="middle" fill="currentColor" fill-opacity=".8" font-family="${ACC_FONT}">${escXml(c.label)}</text>`);
+      if (c.label2) out.push(`<text x="${cx}" y="${H - 6}" font-size="11.5" text-anchor="middle" fill="currentColor" fill-opacity=".6" font-family="${ACC_FONT}">${escXml(c.label2)}</text>`);
+      if (c.label != null) out.push(`<text x="${cx}" y="${H - 6 - (hasLabels2 ? 15 : 0)}" font-size="13" font-weight="600" text-anchor="middle" fill="currentColor" fill-opacity=".8" font-family="${ACC_FONT}">${escXml(c.label)}</text>`);
     });
     return `<svg class="staff grand" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Grand staff">${out.join('')}</svg>`;
   }
