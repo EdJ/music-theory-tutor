@@ -197,7 +197,8 @@
     const bar = nBars ? (width - start) / nBars : 0;
     for (let b = 1; b < nBars; b++) out.push(`<line x1="${start + bar * b}" x2="${start + bar * b}" y1="${T_TOP}" y2="${B_BOT}" stroke="currentColor" stroke-opacity=".35"/>`);
     chords.forEach((c, ci) => {
-      const cx = start + bar * (pos[ci].bar + (pos[ci].off + pos[ci].beats / 2) / 4);
+      const q = pos[ci], seg = Math.min(q.beats, 4 - q.off); // the part of the chord before the next bar line
+      const cx = Math.min(start + bar * (q.bar + (q.off + seg / 2) / 4), start + bar * (q.bar + 1) - 9); // keep clear of the bar line
       const list = (c.notes || []).map((n) => (typeof n === 'string' ? { pitch: n } : n))
         .map((n) => ({ ...n, ...stepOf(n.pitch), letter: n.pitch[0] }))
         .sort((a, b) => a.step - b.step);
@@ -227,19 +228,19 @@
     return `<svg class="staff grand" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Grand staff">${out.join('')}</svg>`;
   }
 
-  /* grandStaffLayout(chords) -> { pos: [{bar, off, beats}], bars }: chords fill 4/4 bars by their `beats`
-   * (default 4 = a whole bar; 2 = half a bar, so two chords share it). */
+  /* grandStaffLayout(chords) -> { pos: [{bar, off, beats, start}], bars }: chords follow each other in 4/4 time
+   * by their `beats` (default 4 = a whole bar; any length, e.g. 2, 1.5 or 4.5). A chord can cross a bar line
+   * (a jazz "push": start on the and of 4, held into the next bar). bar/off = where it starts; start = in beats. */
   function grandStaffLayout(chords) {
-    let b = 0, acc = 0;
+    let t = 0;
     const pos = chords.map((c) => {
-      const beats = c && c.beats > 0 ? Math.min(4, c.beats) : 4;
-      if (acc > 0 && acc + beats > 4 + 1e-9) { b++; acc = 0; }
-      const p = { bar: b, off: acc, beats };
-      acc += beats;
-      if (acc >= 4 - 1e-9) { b++; acc = 0; }
+      const beats = c && c.beats > 0 ? c.beats : 4;
+      const bar = Math.floor(t / 4 + 1e-9);
+      const p = { bar, off: t - 4 * bar, beats, start: t };
+      t += beats;
       return p;
     });
-    return { pos, bars: acc > 0 ? b + 1 : b };
+    return { pos, bars: chords.length ? Math.ceil(t / 4 - 1e-9) : 0 };
   }
   // grandStaffChordAt(svg, event, {sharps, flats, chords}) -> index of the chord under the pointer, or -1
   function grandStaffChordAt(svg, e, { sharps = 0, flats = 0, chords = [] } = {}) {
@@ -250,9 +251,9 @@
     const barW = (svg.viewBox.baseVal.width - start) / bars;
     const x = (p.x - start) / barW; // in bars
     if (x < 0 || x >= bars) return -1;
-    const b = Math.floor(x), beat = (x - b) * 4;
-    const i = pos.findIndex((q) => q.bar === b && beat >= q.off && beat < q.off + q.beats);
-    return i >= 0 ? i : pos.findIndex((q) => q.bar === b);
+    const t = x * 4; // in beats
+    const i = pos.findIndex((q) => t >= q.start && t < q.start + q.beats);
+    return i >= 0 ? i : pos.findIndex((q) => q.bar === Math.floor(x));
   }
 
   /* grandStaffBarAt(svgEl, mouseEvent, { sharps, flats, count }) -> bar index under the pointer, or -1.
