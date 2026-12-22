@@ -292,10 +292,14 @@ function issues() {
     const info = chordInfo(S.bars[b]);
     if (info.seventh == null || !A.length || A.length !== B.length) continue;
     const sameRoot = chordInfo(S.bars[b + 1]).root === info.root; // Am7 → A7: the 7th just holds; nothing to resolve yet
+    const handJump = A.length > 1 && A.slice(1).reduce((t, m, i) => t + Math.abs(B[i + 1] - m), 0) / (A.length - 1) >= 3.5;
     A.forEach((m, i) => {
       if (mod(m, 12) !== info.seventh) return;
       const d = B[i] - m;
       if (d === -1 || d === -2 || (d === 0 && sameRoot)) return;
+      // the hand jumped to a new position (upper voices move a 3rd or more on average) and the step-down note is
+      // there in another voice: count it as resolved (a register reset, e.g. A7 → Dm7 at a phrase start)
+      if (handJump && (B.includes(m - 1) || B.includes(m - 2))) return;
       const how = d === 0 ? 'stays put' : d > 0 ? `goes up ${d === 1 ? 'a semitone' : d === 2 ? 'a tone' : 'by leap'}` : 'leaps down';
       out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${slotName(b)} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
       bad.add(`${b}:${i}`);
