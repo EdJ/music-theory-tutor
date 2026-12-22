@@ -32,6 +32,7 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
       <select class="stage-picker" aria-label="Scene"><option value="">Open a scene…</option></select>
       <span class="stage-title"></span>
       <span class="stage-temp" hidden><span class="stage-temp-pill">Temporary</span><button type="button" class="stage-temp-close" title="Close and go back to the previous stage">✕ Close</button></span>
+      <button type="button" class="stage-expand" title="Make the stage fill the window (Esc to go back)">⤢ Expand</button>
     </div>
     <div class="stage-body"><p class="hint">Nothing on stage yet. Pick a scene, or I'll send one from chat.</p></div>`;
   const body = root.querySelector('.stage-body');
@@ -39,6 +40,17 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
   const titleEl = root.querySelector('.stage-title');
   const tempEl = root.querySelector('.stage-temp');
   const emptyHint = body.innerHTML;
+  // ⤢ Expand: the stage fills the window (over the chat and keyboard) while working on something big.
+  const expandBtn = root.querySelector('.stage-expand');
+  const setBig = (on) => {
+    root.classList.toggle('big', on);
+    expandBtn.textContent = on ? '⤡ Restore' : '⤢ Expand';
+    expandBtn.title = on ? 'Back to the normal layout (Esc)' : 'Make the stage fill the window (Esc to go back)';
+    localStorage.setItem('stage.big', on ? '1' : '');
+  };
+  expandBtn.addEventListener('click', () => setBig(!root.classList.contains('big')));
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root.classList.contains('big')) setBig(false); });
+  if (localStorage.getItem('stage.big') && root.id === 'stage') setBig(true);
   let frame = null;
   let frameKey = null; // localStorage key for the open scene's saved state
   let currentScene = ''; // picker selection, kept separately because the options load asynchronously
@@ -87,6 +99,7 @@ export function initStage(root, { synth, setFocus, press, release, renderBlock, 
           break;
         }
         case 'key':
+          if (d.kind === 'down' && d.code === 'Escape' && root.classList.contains('big')) { setBig(false); break; }
           onKey?.(d.kind, d);
           break;
         case 'setKey': // mark a key on the main keyboard (tonic "Bb", mode "major"|"minor"), or clear with no tonic
