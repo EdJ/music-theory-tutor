@@ -291,10 +291,11 @@ function issues() {
     const A = S.bars[b].map(midiOf).sort((x, y) => x - y), B = S.bars[b + 1].map(midiOf).sort((x, y) => x - y);
     const info = chordInfo(S.bars[b]);
     if (info.seventh == null || !A.length || A.length !== B.length) continue;
+    const sameRoot = chordInfo(S.bars[b + 1]).root === info.root; // Am7 → A7: the 7th just holds; nothing to resolve yet
     A.forEach((m, i) => {
       if (mod(m, 12) !== info.seventh) return;
       const d = B[i] - m;
-      if (d === -1 || d === -2) return;
+      if (d === -1 || d === -2 || (d === 0 && sameRoot)) return;
       const how = d === 0 ? 'stays put' : d > 0 ? `goes up ${d === 1 ? 'a semitone' : d === 2 ? 'a tone' : 'by leap'}` : 'leaps down';
       out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${slotName(b)} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
       bad.add(`${b}:${i}`);
