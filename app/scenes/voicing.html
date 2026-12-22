@@ -37,6 +37,8 @@
   .col .empty { color: var(--faint); text-align: center; padding: 14px 6px; font-size: 12px; }
   .lenrow { margin: 0 0 6px; }
   .lenrow .lenlabel { margin-left: 6px; white-space: nowrap; }
+  .melbox svg { width: 100%; height: auto; display: block; cursor: crosshair; }
+  .melrow button.on { border-color: var(--accent); background: var(--accent-soft); }
   .nm .sym { color: var(--muted); font-size: 11px; font-weight: 400; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
   .row .k { color: var(--muted); font-size: 12px; margin-right: 2px; }
@@ -113,7 +115,8 @@ function autoVoice(d) {
 }
 function fresh() {
   const st = { tonic: TONICS.includes(P.tonic) ? P.tonic : 'C', mode: P.mode === 'minor' ? 'minor' : 'major', bpm: P.bpm || 72,
-    bars: [], cur: 0, check: false, loop: false, write: true, list: false };
+    bars: [], cur: 0, check: false, loop: false, write: true, list: false,
+    mel: [], melOn: false, melDur: 1, melWrite: false };
   return st;
 }
 let S = fresh();
@@ -122,7 +125,11 @@ if (Array.isArray(P.bars)) {
   S.bars = P.bars.map((b) => (b && Array.isArray(b.notes) ? b.notes.slice() : b && b.degree ? autoVoice(b.degree) : []));
   S.beats = P.bars.map((b) => (b && b.beats > 0 ? b.beats : 4));
 } else S.bars = Array.from({ length: Math.max(1, Math.min(16, P.bars || 4)) }, () => []);
+// optional melody track: params.melody = true (empty track) or [{ p: "E5" | null (rest), d: beats }, ...]
+if (Array.isArray(P.melody)) { S.mel = P.melody.map((n) => ({ p: n.p ?? n.pitch ?? null, d: Number(n.d ?? n.beats) || 1 })); S.melOn = true; }
+else if (P.melody === true) S.melOn = true;
 if (Lab.state) S = Object.assign(S, Lab.state);
+if (!Array.isArray(S.mel)) S.mel = [];
 setScale();
 // S.bars holds chord SLOTS; S.beats[i] is its length in beats (4 = a whole bar), in steps of ½. Slots follow
 // each other in 4/4 time and may cross a bar line (a push).
@@ -154,13 +161,13 @@ const save = () => { Lab.saveState({ ...S, undo: undoStack.slice(-50) }); if (at
 Lab.onAttachDone(() => { attachLive = false; });
 function sendAttach(update) {
   Lab.attach({ title: `Voicing (${scale[0].name} ${S.mode}, ${layout().bars} bars)`, text: describe(), update,
-    stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n, i) => (beatsOf(i) !== 4 ? { notes: n, beats: beatsOf(i) } : { notes: n })) } } });
+    stage: { scene: 'voicing', params: { title: P.title || 'Voicing composer', tonic: S.tonic, mode: S.mode, bpm: S.bpm, bars: S.bars.map((n, i) => (beatsOf(i) !== 4 ? { notes: n, beats: beatsOf(i) } : { notes: n })), ...(S.melOn || S.mel.length ? { melody: S.mel } : {}) } } });
 }
 
 // ---- undo / redo ----
 const undoStack = Array.isArray(Lab.state?.undo) ? Lab.state.undo.slice(-50) : [], redoStack = [];
 delete S.undo;
-const snap = () => JSON.stringify({ bars: S.bars, beats: S.beats, cur: S.cur });
+const snap = () => JSON.stringify({ bars: S.bars, beats: S.beats, cur: S.cur, mel: S.mel });
 function record() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; }
 function restore(from, to) { if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); fitBeats(); sel = null; save(); render(); }
 const undo = () => restore(undoStack, redoStack);
@@ -325,6 +332,7 @@ const sleep = (ms) => new Promise((r) => { timer = setTimeout(r, ms); });
 async function startPlay(from = 0) {
   stopPlay(); playing = true; render();
   do {
+    scheduleMelody(layout().pos[from]?.start ?? 0);
     for (let b = from; b < S.bars.length && playing; b++) {
       const dur = (60 / S.bpm) * beatsOf(b);
       nowBar = b; render();
@@ -335,7 +343,7 @@ async function startPlay(from = 0) {
   } while (playing && S.loop);
   playing = false; nowBar = -1; render();
 }
-function stopPlay() { playing = false; clearTimeout(timer); nowBar = -1; }
+function stopPlay() { playing = false; clearTimeout(timer); nowBar = -1; if (melScheduled) { Lab.stop(); melScheduled = false; } }
 async function playVoice(v) {
   stopPlay();
   for (let b = 0; b < S.bars.length; b++) {
@@ -356,7 +364,133 @@ function describe() {
     const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
     return `${slotName(i)}. ${fullName(s) || '(empty)'}${beatsOf(i) !== 4 ? ` (${fmtBeats(beatsOf(i))} beats${pushOf(layout().pos[i]) ? `, pushed ${fmtBeats(pushOf(layout().pos[i]))} early` : ''})` : ''}: ${s.map((p) => { const q = prettyP(p); return q.name + q.oct; }).join(' ') || '—'}`;
   });
-  return `**Voicing composer** (${key}, bottom to top)\n${lines.join('\n')}`;
+  const mel = S.mel.length ? `\nMelody (note:beats): ${S.mel.map((n) => `${n.p ? (() => { const q = prettyP(n.p); return q.name + q.oct; })() : 'rest'}:${fmtBeats(n.d)}`).join(' ')}` : '';
+  return `**Voicing composer** (${key}, bottom to top)\n${lines.join('\n')}${mel}`;
+}
+
+
+// ---- melody track (optional): one line above the chords with its own rhythm ----
+// S.mel = [{ p: "E5" | null (a rest), d: length in beats }], laid end to end from beat 0.
+const MEL_DURS = [[4, 'whole', 'whole note'], [3, 'half.', 'dotted half'], [2, 'half', 'half note'], [1.5, '♩.', 'dotted quarter'], [1, '♩', 'quarter note'], [0.5, '♪', 'eighth note']];
+let melSel = null, melScheduled = false;
+const melStarts = () => { let t = 0; return S.mel.map((n) => { const s0 = t; t += n.d; return s0; }); };
+const melTotal = () => S.mel.reduce((a, n) => a + n.d, 0);
+function melFitBars() { // the chord track grows to cover the melody
+  while (totalBeats() < melTotal() - 1e-9) { const r = totalBeats() % 4; S.bars.push([]); S.beats.push(r ? 4 - r : 4); }
+}
+function appendMel(p) {
+  S.mel.push({ p, d: S.melDur || 1 }); melSel = S.mel.length - 1; melFitBars();
+  if (p) Lab.play([p], { duration: 0.5 });
+}
+function moveMel(dir, semitone) {
+  const n = S.mel[melSel]; if (!n || !n.p) return;
+  let m = midiOf(n.p);
+  if (semitone) m += dir; else { do { m += dir; } while (!scale.some((x) => x.pc === mod(m, 12))); }
+  record(); n.p = spell(m); Lab.play([n.p], { duration: 0.5 }); save(); render();
+}
+function deleteMel() { if (melSel == null) return; record(); S.mel.splice(melSel, 1); melSel = null; save(); render(); }
+function scheduleMelody(fromBeat) {
+  const spb = 60 / S.bpm;
+  melStarts().forEach((t, i) => {
+    const n = S.mel[i];
+    if (!n.p || t < fromBeat - 1e-9) return;
+    Lab.play([n.p], { delay: (t - fromBeat) * spb, duration: n.d * spb * 0.92, vel: 0.95 });
+    melScheduled = true;
+  });
+}
+const MEL = { top: 26, G: 10 }; // treble staff: lines y = 26..66; step 0 = E4 (bottom line)
+const melStart = (sharps, flats) => Math.max(46 + sharps * 11 + flats * 10 + 14, 72); // same as the grand staff
+function melodySvg(width, sharps, flats, nBars) {
+  const { top, G } = MEL, bot = top + 4 * G, H = bot + 40;
+  const y = (st) => bot - st * (G / 2);
+  const css = (v, d) => getComputedStyle(document.body).getPropertyValue(v).trim() || d;
+  const BLUE = css('--blue', '#5aa9ff'), MUTED = css('--muted', '#888');
+  const out = [];
+  for (let l = 0; l < 5; l++) out.push(`<line x1="0" x2="${width}" y1="${top + l * G}" y2="${top + l * G}" stroke="currentColor" stroke-opacity=".45"/>`);
+  out.push(`<text x="4" y="${bot + 13}" font-size="72" fill="currentColor" font-family="'Apple Symbols','Bravura','Noto Music','Segoe UI Symbol',serif">𝄞</text>`);
+  const SH = [8, 5, 9, 6, 3, 7, 4], FL = [4, 7, 3, 6, 2, 5, 1];
+  let x = 46;
+  for (let i = 0; i < sharps; i++, x += 11) out.push(`<text x="${x}" y="${y(SH[i]) + 7}" font-size="20" text-anchor="middle" fill="currentColor">♯</text>`);
+  for (let i = 0; i < flats; i++, x += 10) out.push(`<text x="${x}" y="${y(FL[i]) + 4}" font-size="22" text-anchor="middle" fill="currentColor">♭</text>`);
+  const start = melStart(sharps, flats), barW = (width - start) / Math.max(1, nBars);
+  for (let b = 1; b < nBars; b++) out.push(`<line x1="${start + barW * b}" x2="${start + barW * b}" y1="${top}" y2="${bot}" stroke="currentColor" stroke-opacity=".35"/>`);
+  out.push(`<line x1="${width - 1}" x2="${width - 1}" y1="${top}" y2="${bot}" stroke="currentColor" stroke-opacity=".6"/>`);
+  const xt = (t) => start + (barW * t) / 4;
+  const sigAcc = {}; scale.forEach((n) => { sigAcc[n.letter] = n.acc; });
+  melStarts().forEach((t, i) => {
+    const n = S.mel[i], col = i === melSel ? BLUE : 'currentColor';
+    const x0 = xt(t) + 9, x1 = xt(t + n.d) - 3;
+    if (!n.p) { // rest: a small bar in the middle of the staff
+      out.push(`<rect x="${x0 - 5}" y="${top + 1.5 * G}" width="10" height="${G / 2}" fill="${i === melSel ? BLUE : MUTED}"/>`);
+      out.push(`<line x1="${x0 + 7}" x2="${x1}" y1="${top + 2 * G}" y2="${top + 2 * G}" stroke="${MUTED}" stroke-opacity=".35" stroke-dasharray="2 3"/>`);
+      return;
+    }
+    const q = parseP(n.p), st = LETTERS.indexOf(q.letter) + 7 * (q.oct - 4) - 2, ny = y(st);
+    for (let s2 = -2; s2 >= st; s2 -= 2) out.push(`<line x1="${x0 - 10}" x2="${x0 + 10}" y1="${y(s2)}" y2="${y(s2)}" stroke="currentColor" stroke-opacity=".45"/>`);
+    for (let s2 = 10; s2 <= st; s2 += 2) out.push(`<line x1="${x0 - 10}" x2="${x0 + 10}" y1="${y(s2)}" y2="${y(s2)}" stroke="currentColor" stroke-opacity=".45"/>`);
+    if (q.acc !== (sigAcc[q.letter] || 0)) out.push(`<text x="${x0 - 15}" y="${ny + 6}" font-size="18" text-anchor="middle" fill="${col}">${{ '-2': '𝄫', '-1': '♭', 0: '♮', 1: '♯', 2: '𝄪' }[q.acc]}</text>`);
+    out.push(`<line x1="${x0 + 6}" x2="${Math.max(x0 + 6, x1)}" y1="${ny}" y2="${ny}" stroke="${col}" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>`); // length
+    const filled = n.d < 2;
+    out.push(`<ellipse cx="${x0}" cy="${ny}" rx="6.5" ry="4.6" fill="${filled ? col : 'none'}" stroke="${col}" stroke-width="2.2" transform="rotate(-20 ${x0} ${ny})"/>`);
+    out.push(`<text x="${x0}" y="${H - 6}" font-size="10.5" text-anchor="middle" fill="${MUTED}">${fmtBeats(n.d)}</text>`);
+  });
+  // where the next note goes
+  const xe = xt(melTotal()) + 9;
+  out.push(`<line x1="${xe}" x2="${xe}" y1="${top - 6}" y2="${bot + 6}" stroke="${BLUE}" stroke-opacity=".5" stroke-dasharray="3 3"/>`);
+  return `<svg class="staff mel" style="color: var(--ink, #1d1d1f)" viewBox="0 0 ${width} ${H}" role="img" aria-label="Melody">${out.join('')}</svg>`;
+}
+function melodyControls() {
+  const cur = melSel != null && S.mel[melSel] ? S.mel[melSel].d : S.melDur;
+  return `<div class="row melrow"><span class="k">Melody${melSel != null ? ' (selected note)' : ''}, length:</span>${MEL_DURS.map(([d, g, t]) => `<button data-mdur="${d}" class="${Math.abs(cur - d) < 1e-9 ? 'on' : ''}" title="${t} (${fmtBeats(d)} beat${d === 1 ? '' : 's'})">${g}</button>`).join('')}
+    <button id="mrest" title="Add a rest (or turn the selected note into one)">𝄽 Rest</button>
+    <button id="mwrite" class="${S.melWrite ? 'on' : ''}" title="Each key you play on the keyboard becomes the next melody note">🎹 Play in</button>
+    <button id="mdel" ${melSel == null ? 'disabled' : ''}>Delete note</button>
+    <button id="mclear" ${S.mel.length ? '' : 'disabled'}>Clear melody</button></div>`;
+}
+// Keep the melody staff at exactly the grand staff's on-screen width and position, so beats line up.
+function alignMelody() {
+  const g = document.querySelector('.staffbox svg'), m = document.querySelector('.melbox svg');
+  if (!g || !m) return;
+  // the grand staff may be letterboxed (max-height): use the size it's actually drawn at
+  const gr = g.getBoundingClientRect(), pr = m.parentElement.getBoundingClientRect(), vb = g.viewBox.baseVal;
+  const k = Math.min(gr.width / vb.width, gr.height / vb.height), w = vb.width * k;
+  m.style.width = `${w}px`; m.style.marginLeft = `${gr.left - pr.left + (gr.width - w) / 2}px`;
+}
+window.addEventListener('resize', alignMelody);
+function bindMelody() {
+  const svg = document.querySelector('.melbox svg');
+  document.querySelectorAll('[data-mdur]').forEach((b) => { b.onclick = () => {
+    const d = Number(b.dataset.mdur);
+    if (melSel != null && S.mel[melSel]) { record(); S.mel[melSel].d = d; melFitBars(); } else S.melDur = d;
+    save(); render();
+  }; });
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  on('#mrest', () => { record(); if (melSel != null && S.mel[melSel]) S.mel[melSel].p = null; else appendMel(null); save(); render(); });
+  on('#mwrite', () => { S.melWrite = !S.melWrite; save(); render(); });
+  on('#mdel', deleteMel);
+  on('#mclear', () => { record(); S.mel = []; melSel = null; save(); render(); });
+  if (!svg) return;
+  svg.addEventListener('click', (e) => {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const { sharps, flats } = sigCount();
+    const start = melStart(sharps, flats), barW = (svg.viewBox.baseVal.width - start) / Math.max(1, layout().bars);
+    if (p.x < start) return;
+    const t = ((p.x - start) / barW) * 4;
+    const step = Math.round((MEL.top + 4 * MEL.G - p.y) / (MEL.G / 2)), n = step + 2;
+    const letter = LETTERS[mod(n, 7)], oct = 4 + Math.floor(n / 7);
+    const acc = armed ?? ((scale.find((x) => x.letter === letter) || { acc: 0 }).acc);
+    const pitch = `${letter}${ACC_ASCII[acc]}${oct}`;
+    const starts = melStarts();
+    const i = starts.findIndex((s0, k) => t >= s0 - 0.25 && t < s0 + S.mel[k].d);
+    if (S.erase) { if (i >= 0) { melSel = i; deleteMel(); } return; }
+    if (i >= 0) {
+      const q = S.mel[i].p && parseP(S.mel[i].p);
+      if (q && q.letter === letter && q.oct === oct) { melSel = melSel === i ? null : i; if (melSel != null) Lab.play([S.mel[i].p], { duration: 0.5 }); render(); return; }
+      record(); S.mel[i].p = pitch; melSel = i; armed = null; Lab.play([pitch], { duration: 0.5 }); save(); render(); return;
+    }
+    record(); appendMel(pitch); armed = null; save(); render();
+  });
 }
 
 // ---- render ----
@@ -390,6 +524,7 @@ function render() {
       <label>Bars <button id="less" ${nBars <= 1 ? 'disabled' : ''}>−</button> ${nBars} <button id="more" ${nBars >= 16 ? 'disabled' : ''}>+</button></label>
       <button id="write" class="${S.write ? 'on' : ''}" title="Write chords you play into the current bar">✎ Write from keyboard</button>
       <button id="check" class="${S.check ? 'on' : ''}" title="Flag parallel 5ths and octaves, and 7ths that don't step down">Check</button>
+      <button id="melon" class="${S.melOn ? 'on' : ''}" title="Show a melody line above the chords">♪ Melody</button>
       <button id="erase" class="${S.erase ? 'on' : ''}" title="Erase mode: click a note, or drag across several, to remove them">⌫ Erase</button>
       <button id="audition" class="${S.audition ? 'on' : ''}" title="Click a bar on the staff to hear it (Shift-click: play from there) instead of editing">🎧 Audition</button>
       <button id="list" class="${S.list ? 'on' : ''}" title="Show each bar's notes as text">Note list</button>
@@ -397,6 +532,8 @@ function render() {
     ${P.prompt ? `<p class="prompt">${P.prompt}</p>` : ''}
     <div class="row lenrow"><button id="split" ${beatsOf(S.cur) < 1 ? 'disabled' : ''} title="Split the selected chord into two (half each)">½ Split</button><button id="join" ${S.cur >= S.bars.length - 1 ? 'disabled' : ''} title="Join the selected chord with the next one (keeps the selected chord's notes)">Join ▸</button><button id="earlier" ${S.cur === 0 || beatsOf(S.cur - 1) <= 0.5 ? 'disabled' : ''} title="Start this chord half a beat earlier (e.g. a push on the and of 4)">⇤ ½ earlier</button><button id="later" ${S.cur === 0 || beatsOf(S.cur) <= 0.5 ? 'disabled' : ''} title="Start this chord half a beat later">½ later ⇥</button>
       <span class="k lenlabel">Chord ${slotName(S.cur)}: ${fmtBeats(beatsOf(S.cur))} beat${beatsOf(S.cur) === 1 ? '' : 's'}${pushOf(layout().pos[S.cur] || {}) ? `, pushed ${fmtBeats(pushOf(layout().pos[S.cur]))} beat early` : ''}</span></div>
+    ${S.melOn ? melodyControls() : ''}
+    ${S.melOn ? `<div class="melbox">${melodySvg(width, sharps, flats, nBars)}</div>` : ''}
     <div class="staffbox">${Lab.grandStaff({ sharps, flats, width, chords, bassLowest: false })}</div>
     <div class="bars" ${S.list ? '' : 'hidden'}>${S.bars.map((b, bi) => {
       const s = b.slice().sort((x, y) => midiOf(x) - midiOf(y));
@@ -421,7 +558,7 @@ function render() {
     </div>
     ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
     <div class="msg">${msgText}</div>
-    <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone, ♯ ♭ ♮ (or the # b n keys) to change its accidental, and Delete to remove it. With no note selected, ♯ ♭ ♮ apply to the next note you add. ⌘Z undoes.</div>`;
+    <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone, ♯ ♭ ♮ (or the # b n keys) to change its accidental, and Delete to remove it. With no note selected, ♯ ♭ ♮ apply to the next note you add. ⌘Z undoes.${S.melOn ? ' Melody: pick a length, then click the melody staff past the last note to add a note (or turn on 🎹 Play in and play it). Click a note to select it (click it at another pitch to move it); a length button changes the selected note; ↑/↓, ♯ ♭ ♮ and Delete work on it.' : ''}</div>`;
   bind();
 }
 // ---- entry on the staff: click a line or space in a bar to add that note; click a note to select it,
@@ -497,6 +634,7 @@ function bindStaff() {
   });
   svg.addEventListener('click', (e) => {
     if (swallowClick) { swallowClick = false; return; }
+    melSel = null;
     const h = hitStaff(svg, e);
     if (!h) return;
     // Listening without editing: ⌘/Ctrl-click plays from this bar; Shift-click hears this bar's chord.
@@ -533,6 +671,9 @@ function bindStaff() {
 
 function bind() {
   bindStaff();
+  bindMelody();
+  alignMelody();
+  $('#melon').onclick = () => { S.melOn = !S.melOn; melSel = null; if (!S.melOn) S.melWrite = false; save(); render(); };
   const onChange = (id, fn) => { $(id).onchange = (e) => { fn(e.target.value); save(); render(); }; };
   onChange('#tonic', (v) => { S.tonic = v; setScale(); Lab.setKey(S.tonic, S.mode); });
   onChange('#mode', (v) => { S.mode = v; setScale(); Lab.setKey(S.tonic, S.mode); });
@@ -637,6 +778,10 @@ function moveSel(dir, semitone) {
 }
 // ♯ ♭ ♮: set the selected note's accidental (same letter and octave), or arm it for the next note added.
 function setAcc(a) {
+  if (melSel != null && S.mel[melSel]?.p) {
+    const q = parseP(S.mel[melSel].p); if (q.acc === a) return;
+    record(); S.mel[melSel].p = `${q.letter}${ACC_ASCII[a]}${q.oct}`; Lab.play([S.mel[melSel].p], { duration: 0.5 }); save(); render(); return;
+  }
   if (!sel) { armed = armed === a ? null : a; msgText = armed === null ? '' : `Next note: ${['♭', '♮', '♯'][armed + 1]}`; render(); return; }
   const s = sortedBar(sel.bar);
   const q = parseP(s[sel.voice]); if (!q || q.acc === a) return;
@@ -657,7 +802,14 @@ function deleteSel() {
 
 // ---- input: chords from the keyboard are written when every key is released ----
 let chordBuf = new Set();
+let prevHeld = [];
 Lab.onNotes((held) => {
+  if (S.melOn && S.melWrite) { // each new key is the next melody note
+    const fresh = held.filter((m) => !prevHeld.includes(m)); prevHeld = held.slice();
+    if (fresh.length) { record(); fresh.sort((a, b) => b - a).slice(0, 1).forEach((m) => appendMel(spell(m))); save(); render(); }
+    return;
+  }
+  prevHeld = held.slice();
   if (!S.write) return;
   held.forEach((m) => chordBuf.add(m));
   if (held.length || !chordBuf.size) return;
@@ -673,6 +825,8 @@ Lab.onNotes((held) => {
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { (e.shiftKey ? redo : undo)(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (melSel != null && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { moveMel(e.code === 'ArrowUp' ? 1 : -1, e.shiftKey); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (melSel != null && (e.code === 'Delete' || e.code === 'Backspace')) { deleteMel(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (sel && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { moveSel(e.code === 'ArrowUp' ? 1 : -1, e.shiftKey); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.key === 'b' || e.key === '#' || e.key === 'n') { setAcc(e.key === '#' ? 1 : e.key === 'b' ? -1 : 0); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (sel && e.code === 'Delete') { deleteSel(); e.preventDefault(); e.stopImmediatePropagation(); return; }
