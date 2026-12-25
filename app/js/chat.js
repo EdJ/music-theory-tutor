@@ -1,7 +1,8 @@
 // Chat with Claude + rich "blocks" (the diagram hook).
 //
 // Message: { id, author: "you"|"claude", ts, text, blocks?: [...], context?: {...} }
-// Text supports a small markdown subset: **bold**, *italic*, `code`, ``` fences, # headings, "- " lists, "1. " lists.
+// Text supports a small markdown subset: **bold**, *italic*, `code`, ``` fences, # headings, "- " lists, "1. " lists,
+// | tables | (header row, then a |---| row), and "> " quotes.
 //
 // Block types (pitches are spelled with octave, e.g. "C#4", "Eb3", "E#4"; C4 = middle C):
 //   { type: "keyboard", notes: [...], title?, caption?, root?: bool }   mini keyboard + play buttons
@@ -32,6 +33,17 @@ export function renderText(text = '') {
   let para = [];
   let list = null; // { tag: 'ul'|'ol', items: [] }
   let fence = null; // lines inside a ``` block
+  let table = null; // rows of cells
+  let quote = null; // lines of a "> " block
+  const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  const flushTable = () => {
+    if (!table) return;
+    const sep = table.length > 1 && table[1].every((c) => /^:?-+:?$/.test(c));
+    const head = sep ? table[0] : null, body = sep ? table.slice(2) : table;
+    out.push(`<div class="md-table"><table>${head ? `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+    table = null;
+  };
+  const flushQuote = () => { if (quote) out.push(`<blockquote>${quote.map(inline).join('<br>')}</blockquote>`); quote = null; };
   const flushPara = () => {
     if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
     para = [];
@@ -47,6 +59,11 @@ export function renderText(text = '') {
       continue;
     }
     if (fence) { fence.push(line); continue; }
+    if (/^\s*\|.*\|\s*$/.test(line)) { flushPara(); flushList(); flushQuote(); (table ||= []).push(cells(line)); continue; }
+    flushTable();
+    const q = /^\s*>\s?(.*)$/.exec(line);
+    if (q) { flushPara(); flushList(); (quote ||= []).push(q[1]); continue; }
+    flushQuote();
     const h = /^(#{1,3}) (.*)$/.exec(line);
     const li = /^\s*(?:([-*])|\d+\.) (.*)$/.exec(line);
     if (!line.trim()) {
@@ -67,6 +84,8 @@ export function renderText(text = '') {
     }
   }
   if (fence) out.push(`<pre class="md-pre">${esc(fence.join('\n'))}</pre>`);
+  flushTable();
+  flushQuote();
   flushPara();
   flushList();
   return out.join('');

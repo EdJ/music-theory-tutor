@@ -312,6 +312,11 @@ tr.active td { background: var(--accent-soft); }
 .msg-text ul, .msg-text ol { margin: 0 0 7px; padding-left: 20px; }
 .msg-text li::marker { color: var(--faint); }
 .msg-text strong { color: #fff; }
+.msg-text .md-table { overflow-x: auto; margin: 4px 0 9px; }
+.msg-text .md-table table { width: auto; min-width: 60%; }
+.msg-text .md-table th { font: 600 12px var(--sans, inherit); letter-spacing: 0; text-transform: none; color: var(--muted); border-bottom: 1px solid var(--line); }
+.msg-text .md-table td, .msg-text .md-table th { padding: 4px 12px 4px 0; vertical-align: top; }
+.msg-text blockquote { margin: 4px 0 9px; padding: 6px 12px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 0 6px 6px 0; }
 .msg-text h3, .msg-text h4, .msg-text h5 { margin: 8px 0 5px; }
 .msg-text code, .caption code { background: var(--bg); border: 1px solid var(--line); padding: 0 5px; border-radius: 4px; font: 0.9em var(--mono); }
 .msg .md-pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font: 11.5px/1.4 var(--mono); white-space: pre; overflow-x: auto; color: #cfd3d8; }

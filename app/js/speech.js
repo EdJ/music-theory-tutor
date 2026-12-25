@@ -31,6 +31,9 @@ export function speakable(text) {
     .replace(/\*+/g, '')             // emphasis markers are never spoken
     .replace(/(^|\s)_([^_]+)_(?=\s|$|[.,!?])/g, '$1$2')
     .replace(/^#{1,3}\s+/gm, '')
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, '') // table separator rows
+    .replace(/^\s*\|(.*)\|\s*$/gm, (m, r) => r.split('|').map((c) => c.trim()).join(', ') + '.') // table rows read as phrases
+    .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*[-*]\s+/gm, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
   // chord / note names: "C♯7", "E♭maj7", "Bø7", "Am7", "B♭"
