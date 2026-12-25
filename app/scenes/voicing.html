@@ -44,6 +44,7 @@
   .row .k { color: var(--muted); font-size: 12px; margin-right: 2px; }
   .msg { color: var(--muted); font-size: 12.5px; min-height: 18px; margin-top: 6px; }
   .issues { margin: 6px 0 0; padding-left: 18px; color: var(--red, #ff5d5d); font-size: 13px; }
+  .issues.soft { color: var(--muted); }
   .help { color: var(--faint); font-size: 11.5px; margin-top: 8px; }
 </style>
 </head>
@@ -278,7 +279,7 @@ function extended(pcs, bassPc) {
 
 // ---- check: parallel 5ths and octaves between neighbouring bars (same voice count) ----
 function issues() {
-  const out = [];
+  const out = [], notes = [];
   const bad = new Set();
   for (let b = 0; b + 1 < S.bars.length; b++) {
     const A = S.bars[b].map(midiOf).sort((x, y) => x - y), B = S.bars[b + 1].map(midiOf).sort((x, y) => x - y);
@@ -307,6 +308,13 @@ function issues() {
       // the hand jumped to a new position (upper voices move a 3rd or more on average) and the step-down note is
       // there in another voice: count it as resolved (a register reset, e.g. A7 → Dm7 at a phrase start)
       if (handJump && (B.includes(m - 1) || B.includes(m - 2))) return;
+      // it falls by a leap, but the note it would step to is in the next chord in another voice/octave:
+      // a transferred resolution. Fine in jazz comping; only chorale style marks it.
+      if (d < 0 && B.some((x) => mod(x, 12) === mod(m - 1, 12) || mod(x, 12) === mod(m - 2, 12))) {
+        const to = B.find((x) => mod(x, 12) === mod(m - 1, 12) || mod(x, 12) === mod(m - 2, 12));
+        notes.push(`7th resolved in another voice: ${vname(i, A.length)} in bar ${slotName(b)} (the 7th of ${info.label}) leaps down, and its step-down note (${spell(to).replace(/\d+$/, '').replace('#', '♯').replace(/b$/, '♭')}) is in another voice. Fine in jazz comping; chorale style would keep it in the same voice.`);
+        return;
+      }
       const how = d === 0 ? 'stays put' : d > 0 ? `goes up ${d === 1 ? 'a semitone' : d === 2 ? 'a tone' : 'by leap'}` : 'leaps down';
       out.push(`Unresolved 7th: ${vname(i, A.length)} in bar ${slotName(b)} (the 7th of ${info.label}) ${how}; 7ths usually step down`);
       bad.add(`${b}:${i}`);
@@ -322,7 +330,7 @@ function issues() {
     out.push(`Doubled leading note: ${idx.map((i) => vname(i, ms.length)).join(' and ')} in bar ${slotName(b)} (${spell(ms[idx[0]]).replace(/\d+$/, '').replace('#', '♯').replace(/b$/, '♭')}); it wants to rise to the tonic, so double something else`);
     idx.forEach((i) => bad.add(`${b}:${i}`));
   });
-  return { out, bad };
+  return { out, bad, notes };
 }
 const vname = (i, n) => (i === 0 ? 'bass' : i === n - 1 ? 'top voice' : `voice ${i + 1}`);
 
@@ -497,7 +505,7 @@ function bindMelody() {
 function render() {
   setScale();
   const { sharps, flats } = sigCount();
-  const chk = S.check ? issues() : { out: [], bad: new Set() };
+  const chk = S.check ? issues() : { out: [], bad: new Set(), notes: [] };
   const css = (v, d) => getComputedStyle(document.body).getPropertyValue(v).trim() || d; // SVG attributes can't use var()
   const RED = css('--red', '#ff5d5d'), BLUE = css('--blue', '#5aa9ff'), ACC = css('--accent', '#e0a040');
   const chords = S.bars.map((b, bi) => {
@@ -556,7 +564,8 @@ function render() {
       <button id="send">Send to Claude</button>
       <button id="attach" title="Send this with your next chat message, so you can add notes">📎 Attach to next message</button>
     </div>
-    ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th steps down.</div>') : ''}
+    ${S.check ? (chk.out.length ? `<ul class="issues">${chk.out.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="msg">Check: no parallel 5ths or octaves, and every 7th resolves.</div>') : ''}
+    ${S.check && chk.notes.length ? `<ul class="issues soft">${chk.notes.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
     <div class="msg">${msgText}</div>
     <div class="help">Listening: Shift-click a bar to hear its chord, ⌘/Ctrl-click to play from that bar (or turn on 🎧 Audition and just click). Editing: click the staff to add a note (hover shows where); click a note to select it, click it again to remove it. Or play a chord and let go: it's written into the current bar (blue outline) and the cursor moves on. Click a bar to select it, or click a note, then use ↑/↓ for a scale step, ⇧↑/⇧↓ for a semitone, ♯ ♭ ♮ (or the # b n keys) to change its accidental, and Delete to remove it. With no note selected, ♯ ♭ ♮ apply to the next note you add. ⌘Z undoes.${S.melOn ? ' Melody: pick a length, then click the melody staff past the last note to add a note (or turn on 🎹 Play in and play it). Click a note to select it (click it at another pitch to move it); a length button changes the selected note; ↑/↓, ♯ ♭ ♮ and Delete work on it.' : ''}</div>`;
   bind();
